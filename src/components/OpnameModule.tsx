@@ -5,15 +5,21 @@ import { exportToCsv, exportToJson, formatRupiah } from '../utils/erpLogic';
 import { canPerform } from '../utils/rbac';
 
 export const OpnameModule: React.FC = () => {
-  const { state, updateOpnameItem, createOpnameSession, finalizeOpnameSession } = useErp();
+  const { state, updateOpnameItem, addOpnameItem, createOpnameSession, finalizeOpnameSession } =
+    useErp();
   const role = state.activeRole;
   const canInputOpname = canPerform(role, 'input_opname');
   const canFinalizeOpname = canPerform(role, 'finalize_opname');
 
   const [selectedSessionId, setSelectedSessionId] = useState<string>(
-    state.opnameSessions[state.opnameSessions.length - 1]?.id ?? state.opnameSessions[0]?.id ?? ''
+    state.opnameSessions[0]?.id ?? ''
   );
   const [newPeriodeLabel, setNewPeriodeLabel] = useState('');
+  const [newItemNama, setNewItemNama] = useState('');
+  const [newItemSatuan, setNewItemSatuan] = useState('Sak');
+  const [newItemHarga, setNewItemHarga] = useState('');
+  const [newItemSistem, setNewItemSistem] = useState('');
+  const [itemFormErr, setItemFormErr] = useState('');
 
   const activeSession =
     state.opnameSessions.find((s) => s.id === selectedSessionId) ?? state.opnameSessions[0];
@@ -38,8 +44,34 @@ export const OpnameModule: React.FC = () => {
     e.preventDefault();
     const label =
       newPeriodeLabel.trim() || `Minggu ke-${state.opnameSessions.length + 1}`;
-    createOpnameSession(label, state.opnameSessions.length + 1);
+    const createdId = createOpnameSession(label, state.opnameSessions.length + 1);
+    setSelectedSessionId(createdId);
     setNewPeriodeLabel('');
+  };
+
+  const handleAddOpnameItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    setItemFormErr('');
+    if (!activeSession) return;
+    if (!newItemNama.trim()) {
+      setItemFormErr('Nama barang wajib diisi.');
+      return;
+    }
+    const harga = Number(newItemHarga);
+    const sistem = Number(newItemSistem);
+    if (!Number.isFinite(harga) || harga < 0 || !Number.isFinite(sistem) || sistem < 0) {
+      setItemFormErr('Harga pokok dan stok sistem harus angka valid (minimal 0).');
+      return;
+    }
+    addOpnameItem(activeSession.id, {
+      namaBarang: newItemNama.trim(),
+      satuan: newItemSatuan.trim() || 'Pcs',
+      hargaPokok: harga,
+      stokSistem: sistem,
+    });
+    setNewItemNama('');
+    setNewItemHarga('');
+    setNewItemSistem('');
   };
 
   return (
@@ -61,7 +93,7 @@ export const OpnameModule: React.FC = () => {
               value={newPeriodeLabel}
               onChange={(e) => setNewPeriodeLabel(e.target.value)}
               placeholder="Label periode baru (opsional)"
-              className="h-10 rounded-md border border-slate-300 bg-white px-3 text-xs focus:border-red-700 focus:outline-none"
+              className="h-10 w-56 rounded-md border border-slate-300 bg-white px-3 text-xs focus:border-red-700 focus:outline-none sm:w-60"
             />
             <button
               type="submit"
@@ -74,30 +106,44 @@ export const OpnameModule: React.FC = () => {
         )}
       </div>
 
-      {/* Period Selector Tabs */}
-      <div className="flex flex-wrap items-center gap-2">
-        {state.opnameSessions.map((session) => {
-          const isSelected = activeSession?.id === session.id;
-          return (
-            <button
-              key={session.id}
-              type="button"
-              onClick={() => setSelectedSessionId(session.id)}
-              className={`inline-flex min-h-[38px] items-center gap-2 rounded-md border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                isSelected
-                  ? 'border-red-700 bg-red-700 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <span>{session.periodeLabel}</span>
-              <span className={isSelected ? 'text-red-100' : 'text-slate-400'}>·</span>
-              <span className={isSelected ? 'text-red-100' : 'text-slate-500'}>
-                {session.statusFinal}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Period Selector Tabs or Empty State */}
+      {state.opnameSessions.length === 0 ? (
+        <section className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
+          <ClipboardCheck className="mx-auto h-8 w-8 text-slate-400" />
+          <h2 className="mt-3 text-base font-bold text-slate-900">
+            Belum Ada Sesi Stok Opname Mingguan
+          </h2>
+          <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+            {canInputOpname
+              ? 'Klik tombol "Buat Sesi Mingguan" di atas untuk memulai lembar audit stok display & gudang.'
+              : 'Belum ada catatan stok opname yang dibuat oleh staf gudang atau manajer.'}
+          </p>
+        </section>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {state.opnameSessions.map((session) => {
+            const isSelected = activeSession?.id === session.id;
+            return (
+              <button
+                key={session.id}
+                type="button"
+                onClick={() => setSelectedSessionId(session.id)}
+                className={`inline-flex min-h-[38px] items-center gap-2 rounded-md border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  isSelected
+                    ? 'border-red-700 bg-red-700 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span>{session.periodeLabel}</span>
+                <span className={isSelected ? 'text-red-100' : 'text-slate-400'}>·</span>
+                <span className={isSelected ? 'text-red-100' : 'text-slate-500'}>
+                  {session.statusFinal}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {activeSession && (
         <section className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
@@ -220,6 +266,86 @@ export const OpnameModule: React.FC = () => {
             </div>
           </div>
 
+          {/* Add Item Bar for Draft Opname Sessions */}
+          {isEditable && (
+            <form
+              onSubmit={handleAddOpnameItem}
+              className="mt-4 rounded-lg border border-slate-200 bg-slate-50/80 p-4 space-y-3"
+            >
+              <div className="text-xs font-bold text-slate-800">
+                Tambah Barang ke Lembar Opname
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12 sm:items-end">
+                <div className="sm:col-span-4">
+                  <label htmlFor="opn-add-nama" className="block text-[11px] font-semibold text-slate-600">
+                    Nama Barang
+                  </label>
+                  <input
+                    id="opn-add-nama"
+                    type="text"
+                    value={newItemNama}
+                    onChange={(e) => setNewItemNama(e.target.value)}
+                    placeholder="Contoh: Pupuk Urea 50kg"
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="opn-add-satuan" className="block text-[11px] font-semibold text-slate-600">
+                    Satuan
+                  </label>
+                  <input
+                    id="opn-add-satuan"
+                    type="text"
+                    value={newItemSatuan}
+                    onChange={(e) => setNewItemSatuan(e.target.value)}
+                    placeholder="Sak / Pcs"
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="opn-add-harga" className="block text-[11px] font-semibold text-slate-600">
+                    Harga Pokok (Rp)
+                  </label>
+                  <input
+                    id="opn-add-harga"
+                    type="number"
+                    min={0}
+                    value={newItemHarga}
+                    onChange={(e) => setNewItemHarga(e.target.value)}
+                    placeholder="112500"
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="opn-add-sistem" className="block text-[11px] font-semibold text-slate-600">
+                    Stok Sistem
+                  </label>
+                  <input
+                    id="opn-add-sistem"
+                    type="number"
+                    min={0}
+                    value={newItemSistem}
+                    onChange={(e) => setNewItemSistem(e.target.value)}
+                    placeholder="50"
+                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <button
+                    type="submit"
+                    className="inline-flex h-[32px] w-full items-center justify-center gap-1 rounded-md bg-red-700 px-3 text-xs font-semibold text-white hover:bg-red-800 whitespace-nowrap"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Tambah Barang
+                  </button>
+                </div>
+              </div>
+              {itemFormErr && (
+                <div className="text-xs font-medium text-red-700">{itemFormErr}</div>
+              )}
+            </form>
+          )}
+
           <div className="mt-5 overflow-x-auto">
             <table className="w-full min-w-[900px] border-collapse text-left text-sm">
               <thead>
@@ -234,7 +360,14 @@ export const OpnameModule: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {activeSession.items.map((item) => {
+                {activeSession.items.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-sm text-slate-500">
+                      Belum ada barang di sesi opname ini. Tambahkan barang melalui formulir di atas.
+                    </td>
+                  </tr>
+                ) : (
+                  activeSession.items.map((item) => {
                   const isDeficit = item.selisihQty < 0;
                   const isSurplus = item.selisihQty > 0;
                   return (
@@ -381,7 +514,7 @@ export const OpnameModule: React.FC = () => {
                       </td>
                     </tr>
                   );
-                })}
+                }))}
               </tbody>
             </table>
           </div>

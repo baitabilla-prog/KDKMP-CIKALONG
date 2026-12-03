@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BarChart3,
+  Calculator,
   Calendar,
   ChevronDown,
   ChevronRight,
@@ -85,6 +86,11 @@ export const MODULE_GROUPS: ModuleGroup[] = [
         label: 'Kasir Ritel Manual',
         icon: <ShoppingBag className="h-4 w-4" />,
       },
+      {
+        key: 'sales-kasir',
+        label: 'Omzet Kasir Harian',
+        icon: <Calculator className="h-4 w-4" />,
+      },
     ],
   },
   {
@@ -166,6 +172,10 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   const profile = ROLE_PROFILES[activeRole];
   const canManagePins = canPerform(activeRole, 'manage_role_pins');
   const canEditTargets = canPerform(activeRole, 'edit_targets');
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [activeModule]);
 
   const todayStr = getTodayIso();
   const monthPrefix = todayStr.slice(0, 7);
@@ -344,32 +354,35 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
         )}
 
         <div className="flex items-center gap-2">
-          {confirmReset ? (
-            <button
-              type="button"
-              onClick={() => {
-                resetSeedData();
-                setConfirmReset(false);
-              }}
-              className="flex-1 rounded-md bg-red-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
-            >
-              Konfirmasi Reset
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-slate-700 px-2 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset Demo
-            </button>
-          )}
+          {canEditTargets &&
+            (confirmReset ? (
+              <button
+                type="button"
+                onClick={() => {
+                  resetSeedData();
+                  setConfirmReset(false);
+                }}
+                className="flex-1 rounded-md bg-red-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
+              >
+                Konfirmasi Hapus Semua
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-slate-700 px-2 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Kosongkan Data
+              </button>
+            ))}
           <button
             type="button"
             onClick={logout}
             aria-label="Keluar ke Halaman Role"
-            className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+            className={`inline-flex items-center justify-center gap-1 rounded-md border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 ${
+              canEditTargets ? '' : 'flex-1'
+            }`}
           >
             <LogOut className="h-3.5 w-3.5" />
             Keluar
@@ -382,14 +395,14 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   const hitTodayTarget = todaySummary.targetDiff >= 0;
 
   return (
-    <div className="min-h-screen bg-[#F3F5F8] text-slate-900">
+    <div className="min-h-screen bg-[#F3F5F8] text-slate-900 print:min-h-0 print:bg-white">
       {/* Desktop Sidebar */}
       <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-64 lg:block">
         {renderSidebarNav()}
       </aside>
 
       {/* Main Content Shell */}
-      <div className="lg:pl-64">
+      <div className="lg:pl-64 print:pl-0">
         {/* Clean Contextual Top Bar */}
         <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur-sm sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
@@ -467,7 +480,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
           </div>
         )}
 
-        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6 print:max-w-none print:p-0 print:m-0 print:space-y-0">
           {/* Global Highlight Banner: Daily Target Visible to All Employees */}
           <section
             aria-label="Highlight Target Omzet Hari Ini"
@@ -484,25 +497,33 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                       Target Omzet Hari Ini ({todayStr})
                     </span>
                     <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
-                      {isCustomTodayTarget ? 'Target Khusus Tanggal Ini' : 'Target Harian Standar'}
+                      {todaySummary.targetHarian <= 0
+                        ? 'Menunggu Pengaturan Manajer'
+                        : isCustomTodayTarget
+                        ? 'Target Khusus Tanggal Ini'
+                        : 'Target Harian Standar'}
                     </span>
                   </div>
                   <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
                     <span className="font-mono text-xl font-bold text-white tabular-nums sm:text-2xl">
-                      {formatRupiah(todaySummary.targetHarian)}
+                      {todaySummary.targetHarian > 0
+                        ? formatRupiah(todaySummary.targetHarian)
+                        : 'Belum Diatur'}
                     </span>
                     <span className="text-xs text-slate-300">
                       Tercapai:{' '}
                       <span className="font-mono font-semibold text-white tabular-nums">
                         {formatRupiah(todaySummary.todayTotalOmzet)}
                       </span>{' '}
-                      <span
-                        className={`ml-1 font-mono font-bold ${
-                          hitTodayTarget ? 'text-emerald-400' : 'text-amber-400'
-                        }`}
-                      >
-                        ({todaySummary.targetProgressPct}%)
-                      </span>
+                      {todaySummary.targetHarian > 0 && (
+                        <span
+                          className={`ml-1 font-mono font-bold ${
+                            hitTodayTarget ? 'text-emerald-400' : 'text-amber-400'
+                          }`}
+                        >
+                          ({todaySummary.targetProgressPct}%)
+                        </span>
+                      )}
                     </span>
                   </div>
                 </div>
@@ -510,28 +531,36 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
 
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center lg:min-w-[340px]">
                 <div className="flex-1 space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-slate-300">
-                      {hitTodayTarget ? 'Target terlampaui' : 'Kurang untuk capai target'}
-                    </span>
-                    <span
-                      className={`font-mono font-semibold tabular-nums ${
-                        hitTodayTarget ? 'text-emerald-400' : 'text-amber-300'
-                      }`}
-                    >
-                      {hitTodayTarget
-                        ? `+${formatRupiah(todaySummary.targetDiff)}`
-                        : `-${formatRupiah(Math.abs(todaySummary.targetDiff))}`}
-                    </span>
-                  </div>
-                  <div className="h-2.5 w-full overflow-hidden rounded-sm bg-slate-800">
-                    <div
-                      className={`h-full transition-all ${
-                        hitTodayTarget ? 'bg-emerald-500' : 'bg-red-600'
-                      }`}
-                      style={{ width: `${todaySummary.targetProgressPct}%` }}
-                    />
-                  </div>
+                  {todaySummary.targetHarian > 0 ? (
+                    <>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-300">
+                          {hitTodayTarget ? 'Target terlampaui' : 'Kurang untuk capai target'}
+                        </span>
+                        <span
+                          className={`font-mono font-semibold tabular-nums ${
+                            hitTodayTarget ? 'text-emerald-400' : 'text-amber-300'
+                          }`}
+                        >
+                          {hitTodayTarget
+                            ? `+${formatRupiah(todaySummary.targetDiff)}`
+                            : `-${formatRupiah(Math.abs(todaySummary.targetDiff))}`}
+                        </span>
+                      </div>
+                      <div className="h-2.5 w-full overflow-hidden rounded-sm bg-slate-800">
+                        <div
+                          className={`h-full transition-all ${
+                            hitTodayTarget ? 'bg-emerald-500' : 'bg-red-600'
+                          }`}
+                          style={{ width: `${todaySummary.targetProgressPct}%` }}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-xs text-slate-400">
+                      Manajer belum menetapkan target omzet hari ini.
+                    </div>
+                  )}
                 </div>
 
                 <button

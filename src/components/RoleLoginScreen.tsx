@@ -184,7 +184,7 @@ export const RoleLoginScreen: React.FC = () => {
                   Akun berlabel kunci meminta PIN privasi
                 </span>
               </div>
-              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {ROLE_ORDER.map((roleKey) => {
                   const needsPin = isPinProtectedRole(roleKey);
                   return (

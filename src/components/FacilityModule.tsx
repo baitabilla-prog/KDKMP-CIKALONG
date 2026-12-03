@@ -286,99 +286,105 @@ export const FacilityModule: React.FC = () => {
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-            {state.facilityReports.map((rep) => (
-              <div
-                key={rep.id}
-                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-sm font-bold text-slate-900">
-                        {rep.kategori} — {rep.lokasi}
+          {state.facilityReports.length === 0 ? (
+            <div className="mt-4 rounded-lg border border-dashed border-slate-200 py-12 text-center text-sm text-slate-500">
+              Belum ada laporan kerusakan fasilitas yang tercatat.
+            </div>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+              {state.facilityReports.map((rep) => (
+                <div
+                  key={rep.id}
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-bold text-slate-900">
+                          {rep.kategori} — {rep.lokasi}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {rep.tanggalLapor} · Pelapor: {rep.pelapor} · Urgensi:{' '}
+                          <span
+                            className={`font-semibold ${
+                              rep.urgensi === 'Darurat'
+                                ? 'text-red-700'
+                                : rep.urgensi === 'Sedang'
+                                ? 'text-amber-700'
+                                : 'text-slate-700'
+                            }`}
+                          >
+                            {rep.urgensi}
+                          </span>
+                        </div>
                       </div>
-                      <div className="text-xs text-slate-500">
-                        {rep.tanggalLapor} · Pelapor: {rep.pelapor} · Urgensi:{' '}
-                        <span
-                          className={`font-semibold ${
-                            rep.urgensi === 'Darurat'
-                              ? 'text-red-700'
-                              : rep.urgensi === 'Sedang'
-                              ? 'text-amber-700'
-                              : 'text-slate-700'
-                          }`}
-                        >
-                          {rep.urgensi}
-                        </span>
-                      </div>
-                    </div>
-                    <span
-                      className={`text-xs font-bold whitespace-nowrap ${
-                        rep.status === 'Selesai'
-                          ? 'text-emerald-700'
-                          : rep.status === 'Sedang Diperbaiki'
-                          ? 'text-amber-700'
-                          : 'text-red-700'
-                      }`}
-                    >
-                      {rep.status}
-                    </span>
-                  </div>
-
-                  <p className="text-sm text-slate-700">{rep.deskripsi}</p>
-
-                  {rep.tindakLanjut && (
-                    <div className="text-xs text-slate-600">
-                      <span className="font-semibold text-slate-800">Tindak Lanjut:</span>{' '}
-                      {rep.tindakLanjut}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
-                  <div>
-                    {rep.fotoKerusakan ? (
-                      <button
-                        type="button"
-                        onClick={() => setPreviewFoto(rep.fotoKerusakan)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 hover:underline"
+                      <span
+                        className={`text-xs font-bold whitespace-nowrap ${
+                          rep.status === 'Selesai'
+                            ? 'text-emerald-700'
+                            : rep.status === 'Sedang Diperbaiki'
+                            ? 'text-amber-700'
+                            : 'text-red-700'
+                        }`}
                       >
-                        <Eye className="h-3.5 w-3.5" />
-                        Lihat Foto
-                      </button>
-                    ) : (
-                      <span className="text-xs text-slate-400">Tanpa foto</span>
+                        {rep.status}
+                      </span>
+                    </div>
+
+                    <p className="text-sm text-slate-700">{rep.deskripsi}</p>
+
+                    {rep.tindakLanjut && (
+                      <div className="text-xs text-slate-600">
+                        <span className="font-semibold text-slate-800">Tindak Lanjut:</span>{' '}
+                        {rep.tindakLanjut}
+                      </div>
                     )}
                   </div>
 
-                  {canUpdateStatus && (
-                    <div className="flex items-center gap-2">
-                      <label htmlFor={`status-${rep.id}`} className="text-xs text-slate-600">
-                        Status:
-                      </label>
-                      <select
-                        id={`status-${rep.id}`}
-                        value={rep.status}
-                        onChange={(e) =>
-                          updateFacilityStatus(
-                            rep.id,
-                            e.target.value as FacilityStatus,
-                            rep.tindakLanjut || `Diperbarui oleh ${state.activeUserName}`
-                          )
-                        }
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium"
-                      >
-                        <option value="Dilaporkan">Dilaporkan</option>
-                        <option value="Sedang Diperbaiki">Sedang Diperbaiki</option>
-                        <option value="Selesai">Selesai</option>
-                      </select>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
+                    <div>
+                      {rep.fotoKerusakan ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewFoto(rep.fotoKerusakan)}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 hover:underline"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          Lihat Foto
+                        </button>
+                      ) : (
+                        <span className="text-xs text-slate-400">Tanpa foto</span>
+                      )}
                     </div>
-                  )}
+
+                    {canUpdateStatus && (
+                      <div className="flex items-center gap-2">
+                        <label htmlFor={`status-${rep.id}`} className="text-xs text-slate-600">
+                          Status:
+                        </label>
+                        <select
+                          id={`status-${rep.id}`}
+                          value={rep.status}
+                          onChange={(e) =>
+                            updateFacilityStatus(
+                              rep.id,
+                              e.target.value as FacilityStatus,
+                              rep.tindakLanjut || `Diperbarui oleh ${state.activeUserName}`
+                            )
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium"
+                        >
+                          <option value="Dilaporkan">Dilaporkan</option>
+                          <option value="Sedang Diperbaiki">Sedang Diperbaiki</option>
+                          <option value="Selesai">Selesai</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 

@@ -132,20 +132,20 @@ export const PinPromptModal: React.FC<PinPromptModalProps> = ({
             </div>
           )}
 
-          {/* Discreet demo hint only when PIN has never been customized */}
+          {/* Discreet initial PIN hint only when PIN has never been customized */}
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
             {isStillDefaultPin ? (
               <div className="flex items-center justify-between gap-2">
                 <span>
                   {showDefaultHint ? (
                     <>
-                      PIN demo awal {profile.title}:{' '}
+                      PIN standar awal {profile.title}:{' '}
                       <span className="font-mono font-bold text-slate-900">
                         {DEFAULT_ROLE_PINS[targetRole]}
                       </span>
                     </>
                   ) : (
-                    'Menggunakan PIN bawaan sistem demo'
+                    'Menggunakan PIN standar awal'
                   )}
                 </span>
                 <button
@@ -153,7 +153,7 @@ export const PinPromptModal: React.FC<PinPromptModalProps> = ({
                   onClick={() => setShowDefaultHint((v) => !v)}
                   className="shrink-0 font-semibold text-red-700 hover:underline"
                 >
-                  {showDefaultHint ? 'Sembunyikan' : 'Lihat PIN Demo'}
+                  {showDefaultHint ? 'Sembunyikan' : 'Lihat PIN Standar'}
                 </button>
               </div>
             ) : (
@@ -283,7 +283,7 @@ export const PinManagerModal: React.FC<PinManagerModalProps> = ({ isOpen, onClos
                         : 'bg-emerald-100 text-emerald-800'
                     }`}
                   >
-                    {isDefault ? 'PIN Demo Awal' : 'PIN Kustom Aktif'}
+                    {isDefault ? 'PIN Standar Awal' : 'PIN Kustom Aktif'}
                   </span>
                 </div>
 

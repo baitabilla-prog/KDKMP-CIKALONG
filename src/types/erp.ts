@@ -6,6 +6,7 @@ export type ModuleKey =
   | 'sales-pupuk'
   | 'sales-lpg'
   | 'sales-ritel'
+  | 'sales-kasir'
   | 'inbound-entry'
   | 'inbound-recap'
   | 'opname-weekly'
@@ -88,6 +89,18 @@ export interface RetailSale {
   metodeBayar: PaymentMethod;
   catatan: string;
   kasir: string;
+}
+
+export interface CashierDailyClosing {
+  id: string;
+  tanggal: string;
+  waktu: string;
+  kasir: string;
+  modalAwal: number;
+  kasTerakhirTotal: number;
+  omzetHarian: number;
+  masukkanKeOmzet: boolean;
+  catatan: string;
 }
 
 export type ExpenseCategory =
@@ -235,6 +248,7 @@ export interface ErpState {
   fertilizerSales: FertilizerSale[];
   lpgSales: LpgSale[];
   retailSales: RetailSale[];
+  cashierClosings: CashierDailyClosing[];
   expenses: OperationalExpense[];
   inboundRecords: InboundRecord[];
   opnameSessions: StockOpnameSession[];

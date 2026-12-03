@@ -24,7 +24,7 @@ export const InboundModule: React.FC<InboundModuleProps> = ({ subModule, onNavig
   const canCreateInbound = canPerform(state.activeRole, 'create_inbound');
 
   const todayStr = getTodayIso();
-  const [noPo, setNoPo] = useState(`PO-KDKMP-${new Date().getFullYear()}-082`);
+  const [noPo, setNoPo] = useState('');
   const [tanggal, setTanggal] = useState(todayStr);
   const [jam, setJam] = useState(getCurrentTimeHhMm());
   const [namaPt, setNamaPt] = useState('');
@@ -182,6 +182,7 @@ export const InboundModule: React.FC<InboundModuleProps> = ({ subModule, onNavig
                       type="text"
                       value={noPo}
                       onChange={(e) => setNoPo(e.target.value)}
+                      placeholder={`PO-KDKMP-${new Date().getFullYear()}-001`}
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
                     />
                   </div>
@@ -423,7 +424,12 @@ export const InboundModule: React.FC<InboundModuleProps> = ({ subModule, onNavig
               </button>
             </div>
             <div className="space-y-3">
-              {state.inboundRecords.slice(0, 4).map((rec) => (
+              {state.inboundRecords.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-200 py-10 text-center text-sm text-slate-500">
+                  Belum ada catatan kedatangan barang.
+                </div>
+              ) : (
+                state.inboundRecords.slice(0, 4).map((rec) => (
                 <div
                   key={rec.id}
                   className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 space-y-1.5"
@@ -479,7 +485,7 @@ export const InboundModule: React.FC<InboundModuleProps> = ({ subModule, onNavig
                     </div>
                   )}
                 </div>
-              ))}
+              )))}
             </div>
           </aside>
         </div>
@@ -490,29 +496,31 @@ export const InboundModule: React.FC<InboundModuleProps> = ({ subModule, onNavig
       {/* ================================================= */}
       {subModule === 'recap' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {supplierSummary.map((sup) => (
-              <div
-                key={sup.namaPt}
-                className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs"
-              >
-                <div className="text-xs font-semibold text-slate-500 truncate">{sup.namaPt}</div>
-                <div className="mt-2 flex items-baseline justify-between gap-2">
-                  <span className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                    {sup.totalKuantitas} unit
-                  </span>
-                  <span className="text-xs text-slate-600">
-                    {sup.totalPengiriman}x kirim
-                    {sup.catatanMasalah > 0 && (
-                      <span className="ml-1 font-semibold text-red-700">
-                        · {sup.catatanMasalah} catatan
-                      </span>
-                    )}
-                  </span>
+          {supplierSummary.length > 0 && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {supplierSummary.map((sup) => (
+                <div
+                  key={sup.namaPt}
+                  className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs"
+                >
+                  <div className="text-xs font-semibold text-slate-500 truncate">{sup.namaPt}</div>
+                  <div className="mt-2 flex items-baseline justify-between gap-2">
+                    <span className="font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                      {sup.totalKuantitas} unit
+                    </span>
+                    <span className="text-xs text-slate-600">
+                      {sup.totalPengiriman}x kirim
+                      {sup.catatanMasalah > 0 && (
+                        <span className="ml-1 font-semibold text-red-700">
+                          · {sup.catatanMasalah} catatan
+                        </span>
+                      )}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
 
           <section className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
             <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
@@ -614,7 +622,14 @@ export const InboundModule: React.FC<InboundModuleProps> = ({ subModule, onNavig
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredRecords.map((rec) => (
+                  {filteredRecords.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-10 text-center text-sm text-slate-500">
+                        Belum ada riwayat penerimaan barang sesuai filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredRecords.map((rec) => (
                     <tr
                       key={rec.id}
                       className={rec.kondisi !== 'Baik' ? 'bg-amber-50/40' : 'hover:bg-slate-50/70'}
@@ -689,7 +704,7 @@ export const InboundModule: React.FC<InboundModuleProps> = ({ subModule, onNavig
                         )}
                       </td>
                     </tr>
-                  ))}
+                  )))}
                 </tbody>
               </table>
             </div>

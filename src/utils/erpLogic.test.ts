@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   applyDayOffSwapApproval,
   buildFertilizerSale,
+  calculateCashierDailyClosing,
   calculateOpnameRow,
   checkLpgMonthlyQuota,
   computeFinancialSummary,
+  computeMonthlyChartMetrics,
   computeMonthlyResume,
   generateCsv,
   getDailyTargetForDate,
@@ -269,6 +271,7 @@ test('Financial summary & monthly resume calculate real cash, receivables, and n
         kasir: 'Siti',
       },
     ],
+    cashierClosings: [],
     expenses: [
       {
         id: 'EXP-1',
@@ -341,4 +344,108 @@ test('Per-date target override and role PIN protection work accurately', () => {
   assert.equal(isPinProtectedRole('manajer'), true);
   assert.equal(isPinProtectedRole('pengurus'), true);
   assert.equal(isPinProtectedRole('pengawas'), true);
+});
+
+test('Monthly chart metrics handle empty zero state and populated omzet shares cleanly', () => {
+  const emptyResume = computeMonthlyResume(
+    {
+      activeRole: 'manajer',
+      activeUserName: 'Manajer',
+      rolePins: { ...DEFAULT_ROLE_PINS },
+      targetConfig: { targetHarian: 0, targetBulanan: 0, dailyTargets: {} },
+      farmers: [],
+      fertilizerSales: [],
+      lpgSales: [],
+      retailSales: [],
+      cashierClosings: [],
+      expenses: [],
+      inboundRecords: [],
+      opnameSessions: [],
+      staffList: [],
+      attendanceRecords: [],
+      dayOffSwaps: [],
+      facilityReports: [],
+    },
+    2026,
+    12
+  );
+  const emptyChart = computeMonthlyChartMetrics(emptyResume, 0);
+  assert.equal(emptyChart.pctPupuk, 0);
+  assert.equal(emptyChart.pctGas, 0);
+  assert.equal(emptyChart.pctRitel, 0);
+  assert.equal(emptyChart.targetAchievementPct, 0);
+  assert.equal(emptyChart.maxBarValue, 1);
+
+  const activeResume = {
+    ...emptyResume,
+    omzetPupuk: 500000,
+    omzetGas: 300000,
+    omzetRitel: 200000,
+    totalOmzet: 1000000,
+    kasRiilMasuk: 850000,
+    totalBiayaOperasional: 150000,
+    kerugianOpname: 50000,
+  };
+  const activeChart = computeMonthlyChartMetrics(activeResume, 2000000);
+  assert.equal(activeChart.pctPupuk, 50);
+  assert.equal(activeChart.pctGas, 30);
+  assert.equal(activeChart.pctRitel, 20);
+  assert.equal(activeChart.targetAchievementPct, 50);
+  assert.equal(activeChart.maxBarValue, 2000000);
+  assert.equal(activeChart.comparisonBars[3].value, 200000);
+});
+
+test('Cashier daily closing calculates Real Kas Terakhir minus Modal Awal and integrates with omzet summary', () => {
+  const invalid = calculateCashierDailyClosing({
+    tanggal: '2026-12-03',
+    waktu: '20:00',
+    kasir: 'Kasir 1',
+    modalAwal: -1000,
+    kasTerakhirTotal: 500000,
+    masukkanKeOmzet: true,
+    catatan: '',
+  });
+  assert.equal(invalid.ok, false);
+
+  const valid = calculateCashierDailyClosing({
+    tanggal: '2026-12-03',
+    waktu: '20:30',
+    kasir: 'Kasir 1',
+    modalAwal: 500000,
+    kasTerakhirTotal: 2850000,
+    masukkanKeOmzet: true,
+    catatan: 'Tutup shift sore',
+  });
+  assert.equal(valid.ok, true);
+  if (!valid.ok) return;
+  assert.equal(valid.closing.omzetHarian, 2350000);
+
+  const reconOnly = calculateCashierDailyClosing({
+    tanggal: '2026-12-03',
+    waktu: '21:00',
+    kasir: 'Kasir 2',
+    modalAwal: 300000,
+    kasTerakhirTotal: 250000,
+    masukkanKeOmzet: false,
+    catatan: 'Selisih kurang laci',
+  });
+  assert.equal(reconOnly.ok, true);
+  if (!reconOnly.ok) return;
+  assert.equal(reconOnly.closing.omzetHarian, -50000);
+
+  const summary = computeFinancialSummary(
+    {
+      fertilizerSales: [],
+      lpgSales: [],
+      retailSales: [],
+      cashierClosings: [valid.closing, reconOnly.closing],
+      expenses: [],
+      targetConfig: { targetHarian: 3000000, targetBulanan: 90000000, dailyTargets: {} },
+    },
+    '2026-12-03',
+    '2026-12'
+  );
+  assert.equal(summary.todayOmzetKasir, 2350000);
+  assert.equal(summary.todayTotalOmzet, 2350000);
+  assert.equal(summary.monthTotalOmzet, 2350000);
 });

@@ -13,6 +13,7 @@ export type PermissionAction =
   | 'submit_attendance'
   | 'request_dayoff_swap'
   | 'approve_dayoff_swap'
+  | 'manage_staff'
   | 'report_facility'
   | 'update_facility_status'
   | 'view_net_profit'
@@ -47,7 +48,7 @@ export const ROLE_PROFILES: Record<Role, RoleProfile> = {
     id: 'karyawan',
     title: 'Karyawan',
     subtitle: 'Kasir & Staf Gudang Lapangan',
-    defaultUserName: 'Siti Aminah (Kasir / Gudang)',
+    defaultUserName: 'Kasir / Staf Gudang',
     scopeSummary: 'Operasional harian kasir subsidi/manual, penerimaan barang, stok opname fisik, absensi, & lapor kerusakan.',
     allowedHighlights: [
       'Input penjualan Pupuk iPubers, Gas 3kg MAP, & Ritel Manual',
@@ -66,7 +67,7 @@ export const ROLE_PROFILES: Record<Role, RoleProfile> = {
     id: 'manajer',
     title: 'Manajer',
     subtitle: 'Kendali Operasional & Persetujuan Penuh',
-    defaultUserName: 'Hendra Wijaya (Manajer Unit)',
+    defaultUserName: 'Manajer Unit KDKMP',
     scopeSummary: 'Kendali penuh operasional, target omzet, master iPubers, verifikasi atas nama, persetujuan libur, & finalisasi opname.',
     allowedHighlights: [
       'Akses penuh seluruh modul operasional & keuangan',
@@ -81,7 +82,7 @@ export const ROLE_PROFILES: Record<Role, RoleProfile> = {
     id: 'pengurus',
     title: 'Pengurus',
     subtitle: 'Pengawasan Eksekutif & Kinerja Keuangan',
-    defaultUserName: 'H. Dedi Kurniawan (Ketua Pengurus)',
+    defaultUserName: 'Pengurus Koperasi',
     scopeSummary: 'Akses baca (Read-Only) dashboard eksekutif, pencapaian target, rincian biaya, kerugian opname, & resume bulanan.',
     allowedHighlights: [
       'Pantau grafik & pencapaian target omzet harian/bulanan',
@@ -97,7 +98,7 @@ export const ROLE_PROFILES: Record<Role, RoleProfile> = {
     id: 'pengawas',
     title: 'Pengawas',
     subtitle: 'Kepatuhan Subsidi & Jejak Audit Internal',
-    defaultUserName: 'Ir. Bambang Sutrisno (Badan Pengawas)',
+    defaultUserName: 'Badan Pengawas Koperasi',
     scopeSummary: 'Audit menyeluruh (Read-Only) kepatuhan iPubers/MAP, transaksi atas nama, selisih opname, foto inbound, & absensi tim.',
     allowedHighlights: [
       'Audit kepatuhan NIK Gas 3kg MAP & penebusan iPubers (termasuk atas nama)',
@@ -136,6 +137,7 @@ const ROLE_PERMISSIONS: Record<Role, Set<PermissionAction>> = {
     'submit_attendance',
     'request_dayoff_swap',
     'approve_dayoff_swap',
+    'manage_staff',
     'report_facility',
     'update_facility_status',
     'view_net_profit',

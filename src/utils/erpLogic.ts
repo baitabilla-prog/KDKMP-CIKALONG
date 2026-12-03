@@ -1,5 +1,6 @@
 import {
   AttendanceRecord,
+  CashierDailyClosing,
   DayOffSwapRequest,
   ErpState,
   Farmer,
@@ -246,10 +247,54 @@ export function calculateOpnameRow(
   };
 }
 
+export interface CreateCashierClosingInput {
+  tanggal: string;
+  waktu: string;
+  kasir: string;
+  modalAwal: number;
+  kasTerakhirTotal: number;
+  masukkanKeOmzet: boolean;
+  catatan: string;
+}
+
+export function calculateCashierDailyClosing(
+  input: CreateCashierClosingInput
+): { ok: true; closing: CashierDailyClosing } | { ok: false; error: string } {
+  if (!input.tanggal.trim()) {
+    return { ok: false, error: 'Tanggal tutup kasir wajib diisi.' };
+  }
+  if (!Number.isFinite(input.modalAwal) || input.modalAwal < 0) {
+    return { ok: false, error: 'Modal awal kasir harus berupa angka 0 atau lebih.' };
+  }
+  if (!Number.isFinite(input.kasTerakhirTotal) || input.kasTerakhirTotal < 0) {
+    return { ok: false, error: 'Real kas terakhir total harus berupa angka 0 atau lebih.' };
+  }
+
+  const modalAwal = Math.round(input.modalAwal);
+  const kasTerakhirTotal = Math.round(input.kasTerakhirTotal);
+  const omzetHarian = kasTerakhirTotal - modalAwal;
+
+  return {
+    ok: true,
+    closing: {
+      id: `KSR-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+      tanggal: input.tanggal.trim(),
+      waktu: input.waktu.trim(),
+      kasir: input.kasir.trim() || 'Kasir KDKMP',
+      modalAwal,
+      kasTerakhirTotal,
+      omzetHarian,
+      masukkanKeOmzet: input.masukkanKeOmzet,
+      catatan: input.catatan.trim(),
+    },
+  };
+}
+
 export interface DailyFinancialSummary {
   todayOmzetPupuk: number;
   todayOmzetGas: number;
   todayOmzetRitel: number;
+  todayOmzetKasir: number;
   todayTotalOmzet: number;
   todayKasRiilMasuk: number;
   targetHarian: number;
@@ -276,14 +321,14 @@ export function computeFinancialSummary(
   state: Pick<
     ErpState,
     'fertilizerSales' | 'lpgSales' | 'retailSales' | 'expenses' | 'targetConfig'
-  >,
+  > & { cashierClosings?: CashierDailyClosing[] },
   todayStr: string,
   monthPrefix: string
 ): DailyFinancialSummary {
   // Omzet Pupuk hari ini dihitung berdasarkan nilai transaksi (atau kas masuk DP + pelunasan).
   // Untuk transparansi akuntansi koperasi:
-  // - Omzet Penjualan Harian = nilai penjualan pupuk yang terjadi hari ini + Gas 3kg + Ritel Manual
-  // - Kas Riil Masuk Hari Ini = seluruh pembayaran DP/Lunas/Pelunasan pupuk bertanggal hari ini + Gas 3kg + Ritel Manual
+  // - Omzet Penjualan Harian = nilai penjualan pupuk + Gas 3kg + Ritel Manual + Omzet Kasir Harian (yang digabung)
+  // - Kas Riil Masuk Hari Ini = seluruh pembayaran DP/Lunas/Pelunasan pupuk bertanggal hari ini + Gas 3kg + Ritel Manual + Omzet Kasir Harian
   const todayOmzetPupuk = state.fertilizerSales
     .filter((s) => s.tanggal === todayStr)
     .reduce((sum, s) => sum + s.totalTagihan, 0);
@@ -303,8 +348,13 @@ export function computeFinancialSummary(
     .filter((s) => s.tanggal === todayStr)
     .reduce((sum, s) => sum + s.total, 0);
 
-  const todayTotalOmzet = todayOmzetPupuk + todayOmzetGas + todayOmzetRitel;
-  const todayKasRiilMasuk = todayKasPupuk + todayOmzetGas + todayOmzetRitel;
+  const closings = state.cashierClosings ?? [];
+  const todayOmzetKasir = closings
+    .filter((c) => c.tanggal === todayStr && c.masukkanKeOmzet)
+    .reduce((sum, c) => sum + c.omzetHarian, 0);
+
+  const todayTotalOmzet = todayOmzetPupuk + todayOmzetGas + todayOmzetRitel + todayOmzetKasir;
+  const todayKasRiilMasuk = todayKasPupuk + todayOmzetGas + todayOmzetRitel + todayOmzetKasir;
 
   const targetHarian = getDailyTargetForDate(state.targetConfig, todayStr);
   const targetProgressPct =
@@ -320,8 +370,11 @@ export function computeFinancialSummary(
   const monthRitel = state.retailSales
     .filter((s) => s.tanggal.startsWith(monthPrefix))
     .reduce((sum, s) => sum + s.total, 0);
+  const monthKasir = closings
+    .filter((c) => c.tanggal.startsWith(monthPrefix) && c.masukkanKeOmzet)
+    .reduce((sum, c) => sum + c.omzetHarian, 0);
 
-  const monthTotalOmzet = monthPupuk + monthGas + monthRitel;
+  const monthTotalOmzet = monthPupuk + monthGas + monthRitel + monthKasir;
   const monthTotalExpenses = state.expenses
     .filter((e) => e.tanggal.startsWith(monthPrefix))
     .reduce((sum, e) => sum + e.nominal, 0);
@@ -333,6 +386,7 @@ export function computeFinancialSummary(
     todayOmzetPupuk,
     todayOmzetGas,
     todayOmzetRitel,
+    todayOmzetKasir,
     todayTotalOmzet,
     todayKasRiilMasuk,
     targetHarian,
@@ -350,6 +404,7 @@ export interface MonthlyResumeReport {
   omzetPupuk: number;
   omzetGas: number;
   omzetRitel: number;
+  omzetKasir: number;
   totalOmzet: number;
   kasRiilMasuk: number;
   piutangDpPupuk: number;
@@ -410,6 +465,9 @@ export function computeMonthlyResume(
   const monthFertilizer = state.fertilizerSales.filter((s) => s.tanggal.startsWith(monthPrefix));
   const monthLpg = state.lpgSales.filter((s) => s.tanggal.startsWith(monthPrefix));
   const monthRetail = state.retailSales.filter((s) => s.tanggal.startsWith(monthPrefix));
+  const monthCashierClosings = (state.cashierClosings ?? []).filter(
+    (c) => c.tanggal.startsWith(monthPrefix) && c.masukkanKeOmzet
+  );
   const monthExpenses = state.expenses.filter((e) => e.tanggal.startsWith(monthPrefix));
   const monthInbound = state.inboundRecords.filter((r) => r.tanggal.startsWith(monthPrefix));
   const monthOpnames = state.opnameSessions.filter(
@@ -430,7 +488,8 @@ export function computeMonthlyResume(
   const omzetPupuk = monthFertilizer.reduce((sum, s) => sum + s.totalTagihan, 0);
   const omzetGas = monthLpg.reduce((sum, s) => sum + s.total, 0);
   const omzetRitel = monthRetail.reduce((sum, s) => sum + s.total, 0);
-  const totalOmzet = omzetPupuk + omzetGas + omzetRitel;
+  const omzetKasir = monthCashierClosings.reduce((sum, c) => sum + c.omzetHarian, 0);
+  const totalOmzet = omzetPupuk + omzetGas + omzetRitel + omzetKasir;
 
   const kasPupukMonth = state.fertilizerSales.reduce((sum, s) => {
     const payments = s.riwayatPelunasan
@@ -438,7 +497,7 @@ export function computeMonthlyResume(
       .reduce((acc, p) => acc + p.nominal, 0);
     return sum + payments;
   }, 0);
-  const kasRiilMasuk = kasPupukMonth + omzetGas + omzetRitel;
+  const kasRiilMasuk = kasPupukMonth + omzetGas + omzetRitel + omzetKasir;
 
   const piutangDpPupuk = monthFertilizer
     .filter((s) => s.statusBayar === 'Belum Lunas')
@@ -506,13 +565,14 @@ export function computeMonthlyResume(
   ).length;
   const presentEffective = hadirCount + terlambatCount;
   const persentaseKehadiran =
-    workingLogs.length > 0 ? Math.round((presentEffective / workingLogs.length) * 100) : 100;
+    workingLogs.length > 0 ? Math.round((presentEffective / workingLogs.length) * 100) : 0;
 
   return {
     monthPrefix,
     omzetPupuk,
     omzetGas,
     omzetRitel,
+    omzetKasir,
     totalOmzet,
     kasRiilMasuk,
     piutangDpPupuk,
@@ -546,6 +606,63 @@ export function computeMonthlyResume(
       sedangDiperbaiki: monthFacilities.filter((f) => f.status === 'Sedang Diperbaiki').length,
       selesai: monthFacilities.filter((f) => f.status === 'Selesai').length,
     },
+  };
+}
+
+export interface MonthlyChartMetrics {
+  pctPupuk: number;
+  pctGas: number;
+  pctRitel: number;
+  pctKasir: number;
+  targetBulanan: number;
+  targetAchievementPct: number;
+  maxBarValue: number;
+  comparisonBars: Array<{
+    key: string;
+    label: string;
+    value: number;
+    color: string;
+  }>;
+}
+
+export function computeMonthlyChartMetrics(
+  report: ReturnType<typeof computeMonthlyResume>,
+  targetBulanan: number
+): MonthlyChartMetrics {
+  const hasOmzet = report.totalOmzet > 0;
+  const pctPupuk = hasOmzet ? Math.round((report.omzetPupuk / report.totalOmzet) * 100) : 0;
+  const pctGas = hasOmzet ? Math.round((report.omzetGas / report.totalOmzet) * 100) : 0;
+  const hasKasir = (report.omzetKasir ?? 0) > 0;
+  const pctRitel = hasOmzet
+    ? hasKasir
+      ? Math.round((report.omzetRitel / report.totalOmzet) * 100)
+      : Math.max(0, 100 - pctPupuk - pctGas)
+    : 0;
+  const pctKasir = hasOmzet && hasKasir ? Math.max(0, 100 - pctPupuk - pctGas - pctRitel) : 0;
+
+  const biayaDanOpname = report.totalBiayaOperasional + report.kerugianOpname;
+  const safeTarget = Math.max(0, targetBulanan);
+  const targetAchievementPct =
+    safeTarget > 0 ? Math.min(100, Math.round((report.totalOmzet / safeTarget) * 100)) : 0;
+
+  const comparisonBars = [
+    { key: 'target', label: 'Target Bulanan', value: safeTarget, color: '#0f172a' },
+    { key: 'omzet', label: 'Total Omzet', value: report.totalOmzet, color: '#b91c1c' },
+    { key: 'kas', label: 'Kas Riil Masuk', value: report.kasRiilMasuk, color: '#059669' },
+    { key: 'beban', label: 'Biaya & Opname', value: biayaDanOpname, color: '#d97706' },
+  ];
+
+  const maxBarValue = Math.max(...comparisonBars.map((b) => b.value), 1);
+
+  return {
+    pctPupuk,
+    pctGas,
+    pctRitel,
+    pctKasir,
+    targetBulanan: safeTarget,
+    targetAchievementPct,
+    maxBarValue,
+    comparisonBars,
   };
 }
 

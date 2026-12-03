@@ -41,6 +41,9 @@ const AppContent: React.FC = () => {
       {activeModule === 'sales-ritel' && (
         <SalesModule subModule="ritel" onNavigate={setActiveModule} />
       )}
+      {activeModule === 'sales-kasir' && (
+        <SalesModule subModule="kasir" onNavigate={setActiveModule} />
+      )}
       {activeModule === 'inbound-entry' && (
         <InboundModule subModule="entry" onNavigate={setActiveModule} />
       )}

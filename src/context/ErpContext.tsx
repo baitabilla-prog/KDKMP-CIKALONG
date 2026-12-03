@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   AttendanceRecord,
+  CashierDailyClosing,
   DayOffSwapRequest,
   ErpState,
   FacilityReport,
@@ -14,7 +15,7 @@ import {
   PrivilegedRole,
   RetailSale,
   Role,
-  StockOpnameItem,
+  StaffMember,
   StockOpnameSession,
   TargetConfig,
 } from '../types/erp';
@@ -28,7 +29,8 @@ import {
 } from '../utils/erpLogic';
 import { DEFAULT_ROLE_PINS, isPinProtectedRole, ROLE_PROFILES } from '../utils/rbac';
 
-const STORAGE_KEY = 'kdkmp_cikalong_erp_v1';
+const STORAGE_KEY = 'kdkmp_cikalong_erp_prod_v1';
+const LEGACY_DEMO_KEY = 'kdkmp_cikalong_erp_v1';
 
 interface ErpContextValue {
   state: ErpState;
@@ -51,6 +53,8 @@ interface ErpContextValue {
   settleFertilizerSaleDp: (saleId: string, metode: PaymentMethod) => void;
   addLpgSale: (sale: LpgSale) => void;
   addRetailSale: (sale: RetailSale) => void;
+  addCashierClosing: (closing: CashierDailyClosing) => void;
+  removeCashierClosing: (closingId: string) => void;
   addExpense: (expense: Omit<OperationalExpense, 'id'>) => void;
   addInboundRecord: (record: Omit<InboundRecord, 'id'>) => void;
   updateOpnameItem: (
@@ -60,8 +64,19 @@ interface ErpContextValue {
     stokGudang: number,
     catatanPenyebab: string
   ) => void;
-  createOpnameSession: (periodeLabel: string, mingguKe: number) => void;
+  addOpnameItem: (
+    sessionId: string,
+    item: {
+      namaBarang: string;
+      satuan: string;
+      hargaPokok: number;
+      stokSistem: number;
+    }
+  ) => void;
+  createOpnameSession: (periodeLabel: string, mingguKe: number) => string;
   finalizeOpnameSession: (sessionId: string) => void;
+  addStaffMember: (staff: Omit<StaffMember, 'id' | 'tanggalLiburOverrides'>) => void;
+  removeStaffMember: (staffId: string) => void;
   clockInStaff: (staffId: string, status: AttendanceRecord['status'], catatan: string) => void;
   clockOutStaff: (attendanceId: string) => void;
   submitDayOffSwap: (req: Omit<DayOffSwapRequest, 'id' | 'status' | 'tanggalPengajuan'>) => void;
@@ -75,6 +90,7 @@ const ErpContext = createContext<ErpContextValue | null>(null);
 function loadInitialState(): ErpState {
   const seed = createSeedData();
   try {
+    window.localStorage.removeItem(LEGACY_DEMO_KEY);
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<ErpState>;
@@ -110,12 +126,15 @@ function loadInitialState(): ErpState {
               ...(parsed.targetConfig?.dailyTargets ?? {}),
             },
           },
+          cashierClosings: Array.isArray(parsed.cashierClosings)
+            ? parsed.cashierClosings
+            : seed.cashierClosings,
           opnameSessions: migratedOpnames,
         };
       }
     }
   } catch {
-    // Fallback to clean seed data if localStorage is corrupted
+    // Fallback to clean empty state if localStorage is corrupted
   }
   return seed;
 }
@@ -200,6 +219,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const fresh = createSeedData();
     setState((prev) => ({
       ...fresh,
+      rolePins: prev.rolePins,
       activeRole: prev.activeRole,
       activeUserName: prev.activeUserName,
     }));
@@ -301,6 +321,20 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
+  const addCashierClosing = (closing: CashierDailyClosing) => {
+    setState((prev) => ({
+      ...prev,
+      cashierClosings: [closing, ...(prev.cashierClosings ?? [])],
+    }));
+  };
+
+  const removeCashierClosing = (closingId: string) => {
+    setState((prev) => ({
+      ...prev,
+      cashierClosings: (prev.cashierClosings ?? []).filter((c) => c.id !== closingId),
+    }));
+  };
+
   const addExpense = (expense: Omit<OperationalExpense, 'id'>) => {
     const newExpense: OperationalExpense = {
       ...expense,
@@ -350,53 +384,40 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
-  const createOpnameSession = (periodeLabel: string, mingguKe: number) => {
-    const now = new Date();
-    const defaultItems: StockOpnameItem[] = [
-      calculateOpnameRow({
-        id: `OPN-ITM-${Date.now()}-1`,
-        namaBarang: 'Pupuk Urea Bersubsidi (50kg)',
-        satuan: 'Sak',
-        hargaPokok: 108000,
-        stokSistem: 100,
-        stokDisplay: 20,
-        stokGudang: 80,
-        catatanPenyebab: '',
-      }),
-      calculateOpnameRow({
-        id: `OPN-ITM-${Date.now()}-2`,
-        namaBarang: 'Pupuk NPK Phonska (50kg)',
-        satuan: 'Sak',
-        hargaPokok: 110000,
-        stokSistem: 80,
-        stokDisplay: 15,
-        stokGudang: 65,
-        catatanPenyebab: '',
-      }),
-      calculateOpnameRow({
-        id: `OPN-ITM-${Date.now()}-3`,
-        namaBarang: 'Gas LPG 3kg',
-        satuan: 'Tabung',
-        hargaPokok: 16500,
-        stokSistem: 90,
-        stokDisplay: 25,
-        stokGudang: 65,
-        catatanPenyebab: '',
-      }),
-      calculateOpnameRow({
-        id: `OPN-ITM-${Date.now()}-4`,
-        namaBarang: 'Beras Medium Cianjur 5kg',
-        satuan: 'Karung',
-        hargaPokok: 67000,
-        stokSistem: 35,
-        stokDisplay: 15,
-        stokGudang: 20,
-        catatanPenyebab: '',
-      }),
-    ];
+  const addOpnameItem = (
+    sessionId: string,
+    item: {
+      namaBarang: string;
+      satuan: string;
+      hargaPokok: number;
+      stokSistem: number;
+    }
+  ) => {
+    const newRow = calculateOpnameRow({
+      id: `OPN-ITM-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+      namaBarang: item.namaBarang.trim(),
+      satuan: item.satuan.trim() || 'Unit',
+      hargaPokok: Math.max(0, Math.round(item.hargaPokok)),
+      stokSistem: Math.max(0, Math.round(item.stokSistem)),
+      stokDisplay: 0,
+      stokGudang: 0,
+      catatanPenyebab: '',
+    });
+    setState((prev) => ({
+      ...prev,
+      opnameSessions: prev.opnameSessions.map((session) =>
+        session.id === sessionId && session.statusFinal === 'Draft'
+          ? { ...session, items: [...session.items, newRow] }
+          : session
+      ),
+    }));
+  };
 
+  const createOpnameSession = (periodeLabel: string, mingguKe: number): string => {
+    const now = new Date();
+    const id = `OPN-${Date.now()}`;
     const newSession: StockOpnameSession = {
-      id: `OPN-${Date.now()}`,
+      id,
       periodeLabel,
       mingguKe,
       tanggal: getTodayIso(now),
@@ -404,12 +425,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       tahun: now.getFullYear(),
       petugas: state.activeUserName || 'Staf Gudang',
       statusFinal: 'Draft',
-      items: defaultItems,
+      items: [],
     };
     setState((prev) => ({
       ...prev,
       opnameSessions: [newSession, ...prev.opnameSessions],
     }));
+    return id;
   };
 
   const finalizeOpnameSession = (sessionId: string) => {
@@ -424,6 +446,25 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           : s
       ),
+    }));
+  };
+
+  const addStaffMember = (staff: Omit<StaffMember, 'id' | 'tanggalLiburOverrides'>) => {
+    const newMember: StaffMember = {
+      ...staff,
+      id: `STF-${Date.now()}`,
+      tanggalLiburOverrides: {},
+    };
+    setState((prev) => ({
+      ...prev,
+      staffList: [...prev.staffList, newMember],
+    }));
+  };
+
+  const removeStaffMember = (staffId: string) => {
+    setState((prev) => ({
+      ...prev,
+      staffList: prev.staffList.filter((s) => s.id !== staffId),
     }));
   };
 
@@ -538,11 +579,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         settleFertilizerSaleDp,
         addLpgSale,
         addRetailSale,
+        addCashierClosing,
+        removeCashierClosing,
         addExpense,
         addInboundRecord,
         updateOpnameItem,
+        addOpnameItem,
         createOpnameSession,
         finalizeOpnameSession,
+        addStaffMember,
+        removeStaffMember,
         clockInStaff,
         clockOutStaff,
         submitDayOffSwap,

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Calculator,
   Check,
   CheckCircle2,
   ClipboardList,
@@ -11,6 +12,7 @@ import {
   Search,
   ShoppingBag,
   Sprout,
+  Trash2,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -18,6 +20,7 @@ import { ModuleKey, PaymentMethod } from '../types/erp';
 import { useErp } from '../context/ErpContext';
 import {
   buildFertilizerSale,
+  calculateCashierDailyClosing,
   exportToCsv,
   exportToJson,
   formatRupiah,
@@ -28,7 +31,7 @@ import {
 import { canPerform } from '../utils/rbac';
 
 interface SalesModuleProps {
-  subModule: 'pupuk' | 'lpg' | 'ritel';
+  subModule: 'pupuk' | 'lpg' | 'ritel' | 'kasir';
   onNavigate: (mod: ModuleKey) => void;
 }
 
@@ -53,6 +56,8 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
     settleFertilizerSaleDp,
     addLpgSale,
     addRetailSale,
+    addCashierClosing,
+    removeCashierClosing,
   } = useErp();
 
   const role = state.activeRole;
@@ -60,6 +65,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
   const canSettleDp = canPerform(role, 'settle_dp');
   const canManageFarmers = canPerform(role, 'manage_farmers');
   const canVerifyRep = canPerform(role, 'verify_representative_sale');
+  const canDeleteClosing = canPerform(role, 'edit_targets');
 
   const todayStr = getTodayIso();
   const monthPrefix = todayStr.slice(0, 7);
@@ -89,7 +95,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
   // Farmer directory form (Manajer)
   const [newFarmerNik, setNewFarmerNik] = useState('');
   const [newFarmerNama, setNewFarmerNama] = useState('');
-  const [newFarmerPoktan, setNewFarmerPoktan] = useState('Poktan Mekar Sari Cikalong');
+  const [newFarmerPoktan, setNewFarmerPoktan] = useState('');
   const [newFarmerLahan, setNewFarmerLahan] = useState('1.0');
   const [newFarmerUrea, setNewFarmerUrea] = useState('6');
   const [newFarmerNpk, setNewFarmerNpk] = useState('4');
@@ -108,7 +114,10 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
     );
   }, [state.farmers, farmerSearch]);
 
-  const selectedFarmer = state.farmers.find((f) => f.id === selectedFarmerId);
+  const effectiveFarmerId = filteredFarmers.some((f) => f.id === selectedFarmerId)
+    ? selectedFarmerId
+    : (filteredFarmers[0]?.id ?? '');
+  const selectedFarmer = state.farmers.find((f) => f.id === effectiveFarmerId);
   const hargaPerSak = jenisPupuk.startsWith('Urea') ? 112500 : 115000;
   const parsedQtySak = Math.max(0, Number(qtySak) || 0);
   const estimasiTotalPupuk = parsedQtySak * hargaPerSak;
@@ -307,6 +316,90 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
     setRitelCatatan('');
   };
 
+  // ==========================================
+  // SUB-MODUL 4: OMZET KASIR HARIAN
+  // ==========================================
+  const [kasirTanggal, setKasirTanggal] = useState(todayStr);
+  const [kasirNama, setKasirNama] = useState(state.activeUserName || 'Kasir KDKMP');
+  const [kasirModalAwal, setKasirModalAwal] = useState('');
+  const [kasirRealTotal, setKasirRealTotal] = useState('');
+  const [kasirGabungOmzet, setKasirGabungOmzet] = useState(true);
+  const [kasirCatatan, setKasirCatatan] = useState('');
+  const [kasirFilterDate, setKasirFilterDate] = useState('');
+  const [kasirError, setKasirError] = useState('');
+  const [kasirSuccess, setKasirSuccess] = useState('');
+
+  const parsedModalAwal = Math.max(0, Number(kasirModalAwal) || 0);
+  const parsedRealTotal = Math.max(0, Number(kasirRealTotal) || 0);
+  const previewOmzetKasir = Math.round(parsedRealTotal) - Math.round(parsedModalAwal);
+
+  const handleCreateCashierClosing = (e: React.FormEvent) => {
+    e.preventDefault();
+    setKasirError('');
+    setKasirSuccess('');
+
+    if (kasirModalAwal.trim() === '' || kasirRealTotal.trim() === '') {
+      setKasirError('Nominal Modal Awal dan Real Kas Terakhir Total wajib diisi.');
+      return;
+    }
+
+    const result = calculateCashierDailyClosing({
+      tanggal: kasirTanggal,
+      waktu: getCurrentTimeHhMm(),
+      kasir: kasirNama.trim() || state.activeUserName || 'Kasir KDKMP',
+      modalAwal: Number(kasirModalAwal),
+      kasTerakhirTotal: Number(kasirRealTotal),
+      masukkanKeOmzet: kasirGabungOmzet,
+      catatan: kasirCatatan,
+    });
+
+    if (!result.ok) {
+      setKasirError(result.error);
+      return;
+    }
+
+    addCashierClosing(result.closing);
+    setKasirSuccess(
+      `Omzet kasir tanggal ${result.closing.tanggal} sebesar ${formatRupiah(
+        result.closing.omzetHarian
+      )} (Real Kas ${formatRupiah(result.closing.kasTerakhirTotal)} − Modal ${formatRupiah(
+        result.closing.modalAwal
+      )}) berhasil disimpan.`
+    );
+    setKasirModalAwal('');
+    setKasirRealTotal('');
+    setKasirCatatan('');
+  };
+
+  const cashierClosings = state.cashierClosings ?? [];
+  const filteredCashierClosings = useMemo(() => {
+    if (!kasirFilterDate) return cashierClosings;
+    return cashierClosings.filter((c) => c.tanggal === kasirFilterDate);
+  }, [cashierClosings, kasirFilterDate]);
+
+  const kasirTodayTotal = useMemo(
+    () =>
+      cashierClosings
+        .filter((c) => c.tanggal === todayStr)
+        .reduce((sum, c) => sum + c.omzetHarian, 0),
+    [cashierClosings, todayStr]
+  );
+
+  const kasirMonthTotal = useMemo(
+    () =>
+      cashierClosings
+        .filter((c) => c.tanggal.startsWith(monthPrefix))
+        .reduce((sum, c) => sum + c.omzetHarian, 0),
+    [cashierClosings, monthPrefix]
+  );
+
+  const kasirDailyAvg = useMemo(() => {
+    const monthEntries = cashierClosings.filter((c) => c.tanggal.startsWith(monthPrefix));
+    if (monthEntries.length === 0) return 0;
+    const uniqueDays = new Set(monthEntries.map((c) => c.tanggal)).size;
+    return uniqueDays > 0 ? Math.round(kasirMonthTotal / uniqueDays) : 0;
+  }, [cashierClosings, kasirMonthTotal, monthPrefix]);
+
   return (
     <div className="space-y-6">
       {/* Main Sub-Module Header */}
@@ -316,6 +409,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
             {subModule === 'pupuk' && 'Pupuk Bersubsidi (Aturan iPubers)'}
             {subModule === 'lpg' && 'Gas LPG 3kg (Aturan MAP Pertamina)'}
             {subModule === 'ritel' && 'Kasir Ritel Manual (Non-POS)'}
+            {subModule === 'kasir' && 'Input Omzet Kasir Harian'}
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
             {subModule === 'pupuk' &&
@@ -324,6 +418,8 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
               'Akses langsung web resmi Merchant Apps Pertamina (MAP) serta sinkronisasi rekap setoran tabung.'}
             {subModule === 'ritel' &&
               'Pencatatan cepat barang ritel umum agar 100% pemasukan tercatat ke kas koperasi.'}
+            {subModule === 'kasir' &&
+              'Hitung otomatis omzet per hari dari Real Kas Terakhir Total dikurangi Modal Awal laci kasir.'}
           </p>
         </div>
 
@@ -374,6 +470,20 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
           >
             <ShoppingBag className="h-3.5 w-3.5 text-red-700" />
             Ritel Manual
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subModule === 'kasir'}
+            onClick={() => onNavigate('sales-kasir')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              subModule === 'kasir'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Calculator className="h-3.5 w-3.5 text-indigo-700" />
+            Omzet Kasir Harian
           </button>
         </div>
       </div>
@@ -468,12 +578,16 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
                     </label>
                     <select
                       id="farmer-select"
-                      value={selectedFarmerId}
+                      value={effectiveFarmerId}
                       onChange={(e) => setSelectedFarmerId(e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-red-700 focus:outline-none"
                     >
                       {filteredFarmers.length === 0 ? (
-                        <option value="">Tidak ada petani ditemukan</option>
+                        <option value="">
+                          {state.farmers.length === 0
+                            ? 'Belum ada data petani terdaftar'
+                            : 'Tidak ada petani ditemukan'}
+                        </option>
                       ) : (
                         filteredFarmers.map((f) => (
                           <option key={f.id} value={f.id}>
@@ -482,10 +596,27 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
                         ))
                       )}
                     </select>
-                    {selectedFarmer && (
+                    {selectedFarmer ? (
                       <div className="mt-1.5 text-xs text-slate-500">
                         Lahan {selectedFarmer.luasLahanHa} Ha · Kuota Urea {selectedFarmer.kuotaUreaSak} sak · Kuota NPK {selectedFarmer.kuotaNpkSak} sak
                       </div>
+                    ) : (
+                      state.farmers.length === 0 && (
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                          <span>
+                            Database Kelompok Tani iPubers masih kosong. Daftarkan petani terlebih dahulu.
+                          </span>
+                          {canManageFarmers && (
+                            <button
+                              type="button"
+                              onClick={() => setPupukView('petani')}
+                              className="font-semibold text-red-700 underline whitespace-nowrap"
+                            >
+                              Tambah Petani
+                            </button>
+                          )}
+                        </div>
+                      )
                     )}
                   </div>
 
@@ -849,7 +980,14 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {state.fertilizerSales.map((s) => (
+                    {state.fertilizerSales.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-10 text-center text-sm text-slate-500">
+                          Belum ada transaksi penyaluran pupuk bersubsidi tercatat.
+                        </td>
+                      </tr>
+                    ) : (
+                      state.fertilizerSales.map((s) => (
                       <tr key={s.id} className="hover:bg-slate-50/70">
                         <td className="py-3 pr-3 font-mono text-xs text-slate-600 whitespace-nowrap">
                           {s.tanggal} · {s.waktu}
@@ -906,7 +1044,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
                           )}
                         </td>
                       </tr>
-                    ))}
+                    )))}
                   </tbody>
                 </table>
               </div>
@@ -958,6 +1096,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
                         type="text"
                         value={newFarmerPoktan}
                         onChange={(e) => setNewFarmerPoktan(e.target.value)}
+                        placeholder="Contoh: Poktan Mekar Sari"
                         className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                       />
                     </div>
@@ -1079,22 +1218,30 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {state.farmers.map((f) => (
-                        <tr key={f.id} className="hover:bg-slate-50/70">
-                          <td className="py-3 pr-3 font-mono text-xs text-slate-700">{f.nik}</td>
-                          <td className="py-3 px-3">
-                            <div className="font-semibold text-slate-900">{f.nama}</div>
-                            <div className="text-xs text-slate-500">{f.noHp}</div>
-                          </td>
-                          <td className="py-3 px-3 text-xs text-slate-700">{f.kelompokTani}</td>
-                          <td className="py-3 px-3 text-right font-mono text-xs text-slate-700">
-                            {f.luasLahanHa} Ha
-                          </td>
-                          <td className="py-3 pl-3 text-right font-mono text-xs font-semibold text-slate-900">
-                            {f.kuotaUreaSak} / {f.kuotaNpkSak} sak
+                      {state.farmers.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-10 text-center text-sm text-slate-500">
+                            Belum ada petani terdaftar pada master iPubers.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        state.farmers.map((f) => (
+                          <tr key={f.id} className="hover:bg-slate-50/70">
+                            <td className="py-3 pr-3 font-mono text-xs text-slate-700">{f.nik}</td>
+                            <td className="py-3 px-3">
+                              <div className="font-semibold text-slate-900">{f.nama}</div>
+                              <div className="text-xs text-slate-500">{f.noHp}</div>
+                            </td>
+                            <td className="py-3 px-3 text-xs text-slate-700">{f.kelompokTani}</td>
+                            <td className="py-3 px-3 text-right font-mono text-xs text-slate-700">
+                              {f.luasLahanHa} Ha
+                            </td>
+                            <td className="py-3 pl-3 text-right font-mono text-xs font-semibold text-slate-900">
+                              {f.kuotaUreaSak} / {f.kuotaNpkSak} sak
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1343,24 +1490,32 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredLpgSales.map((s) => (
-                      <tr key={s.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 pr-2 font-mono text-xs text-slate-600 whitespace-nowrap">
-                          {s.tanggal} · {s.waktu}
-                        </td>
-                        <td className="py-3 px-2">
-                          <div className="font-semibold text-slate-900 text-xs sm:text-sm">{s.namaKtp}</div>
-                          <div className="font-mono text-[11px] text-slate-500">{s.nik}</div>
-                        </td>
-                        <td className="py-3 px-2 text-xs text-slate-600 whitespace-nowrap">{s.kategoriKonsumen}</td>
-                        <td className="py-3 px-2 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                          {s.qtyTabung} tbg
-                        </td>
-                        <td className="py-3 pl-2 text-right font-mono text-xs sm:text-sm font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                          {formatRupiah(s.total)}
+                    {filteredLpgSales.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-10 text-center text-sm text-slate-500">
+                          Belum ada rekap penyaluran Gas LPG 3kg tercatat.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      filteredLpgSales.map((s) => (
+                        <tr key={s.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 pr-2 font-mono text-xs text-slate-600 whitespace-nowrap">
+                            {s.tanggal} · {s.waktu}
+                          </td>
+                          <td className="py-3 px-2">
+                            <div className="font-semibold text-slate-900 text-xs sm:text-sm">{s.namaKtp}</div>
+                            <div className="font-mono text-[11px] text-slate-500">{s.nik}</div>
+                          </td>
+                          <td className="py-3 px-2 text-xs text-slate-600 whitespace-nowrap">{s.kategoriKonsumen}</td>
+                          <td className="py-3 px-2 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                            {s.qtyTabung} tbg
+                          </td>
+                          <td className="py-3 pl-2 text-right font-mono text-xs sm:text-sm font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                            {formatRupiah(s.total)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -1611,31 +1766,416 @@ export const SalesModule: React.FC<SalesModuleProps> = ({ subModule, onNavigate 
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {state.retailSales.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 pr-3 font-mono text-xs text-slate-600 whitespace-nowrap">
-                        {r.tanggal} · {r.waktu}
-                      </td>
-                      <td className="py-3 px-3 font-semibold text-slate-900">{r.namaBarang}</td>
-                      <td className="py-3 px-3 text-right font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
-                        {r.qty} {r.satuan}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                        {formatRupiah(r.hargaSatuan)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                        {formatRupiah(r.total)}
-                      </td>
-                      <td className="py-3 pl-3 text-xs text-slate-600">
-                        <span className="font-semibold text-slate-800">{r.metodeBayar}</span>
-                        {r.catatan ? ` · ${r.catatan}` : ''}
+                  {state.retailSales.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-sm text-slate-500">
+                        Belum ada transaksi penjualan ritel manual tercatat.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    state.retailSales.map((r) => (
+                      <tr key={r.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 pr-3 font-mono text-xs text-slate-600 whitespace-nowrap">
+                          {r.tanggal} · {r.waktu}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-slate-900">{r.namaBarang}</td>
+                        <td className="py-3 px-3 text-right font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
+                          {r.qty} {r.satuan}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                          {formatRupiah(r.hargaSatuan)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                          {formatRupiah(r.total)}
+                        </td>
+                        <td className="py-3 pl-3 text-xs text-slate-600">
+                          <span className="font-semibold text-slate-800">{r.metodeBayar}</span>
+                          {r.catatan ? ` · ${r.catatan}` : ''}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
           </section>
+        </div>
+      )}
+
+      {/* ================================================= */}
+      {/* SUB-MODUL 4: OMZET KASIR HARIAN                   */}
+      {/* ================================================= */}
+      {subModule === 'kasir' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {canCreateSale && (
+            <section className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs lg:col-span-5">
+              <div className="border-b border-slate-100 pb-3">
+                <h2 className="text-base font-bold text-slate-900">
+                  Input Omzet Kasir Setiap Hari
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Masukkan total Real Kas Terakhir dan Modal Awal laci untuk menghitung omzet harian otomatis.
+                </p>
+              </div>
+
+              <form onSubmit={handleCreateCashierClosing} className="mt-4 space-y-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="kasir-tanggal"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Tanggal Tutup Kasir
+                    </label>
+                    <input
+                      id="kasir-tanggal"
+                      type="date"
+                      value={kasirTanggal}
+                      onChange={(e) => setKasirTanggal(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-red-700 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="kasir-petugas"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Nama Petugas / Shift Kasir
+                    </label>
+                    <input
+                      id="kasir-petugas"
+                      type="text"
+                      value={kasirNama}
+                      onChange={(e) => setKasirNama(e.target.value)}
+                      placeholder="Contoh: Kasir Shift Pagi"
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-red-700 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="kasir-real-total"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Real Kas Terakhir Total (Rp)
+                  </label>
+                  <input
+                    id="kasir-real-total"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={kasirRealTotal}
+                    onChange={(e) => setKasirRealTotal(e.target.value)}
+                    placeholder="Contoh: 2850000"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-mono text-sm font-semibold focus:border-red-700 focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Total keseluruhan uang riil di laci/kas kasir saat tutup operasional.
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="kasir-modal-awal"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Dikurangi Modal Awal Kasir (Rp)
+                  </label>
+                  <input
+                    id="kasir-modal-awal"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={kasirModalAwal}
+                    onChange={(e) => setKasirModalAwal(e.target.value)}
+                    placeholder="Contoh: 500000"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-mono text-sm font-semibold focus:border-red-700 focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Uang kembalian/modal awal laci sebelum toko melayani transaksi hari ini.
+                  </p>
+                </div>
+
+                {/* Live Calculation Breakdown Card */}
+                <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 text-white space-y-2">
+                  <div className="flex items-center justify-between text-xs text-slate-300">
+                    <span>Real Kas Terakhir Total</span>
+                    <span className="font-mono font-semibold tabular-nums">
+                      {formatRupiah(parsedRealTotal)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-slate-300">
+                    <span>Dikurangi Modal Awal</span>
+                    <span className="font-mono font-semibold text-amber-300 tabular-nums">
+                      − {formatRupiah(parsedModalAwal)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-slate-700 pt-2.5">
+                    <span className="text-xs font-bold tracking-wide text-slate-200 uppercase">
+                      Omzet Kasir Per Hari
+                    </span>
+                    <span
+                      className={`font-mono text-xl font-bold tabular-nums ${
+                        previewOmzetKasir > 0
+                          ? 'text-emerald-400'
+                          : previewOmzetKasir < 0
+                          ? 'text-red-400'
+                          : 'text-white'
+                      }`}
+                    >
+                      {formatRupiah(previewOmzetKasir)}
+                    </span>
+                  </div>
+                  {previewOmzetKasir < 0 && (
+                    <div className="text-[11px] font-medium text-red-300">
+                      Perhatian: Real kas lebih kecil dari modal awal (selisih minus).
+                    </div>
+                  )}
+                </div>
+
+                <label className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={kasirGabungOmzet}
+                    onChange={(e) => setKasirGabungOmzet(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-red-700"
+                  />
+                  <span>
+                    <span className="font-semibold text-slate-900">
+                      Gabungkan ke Total Omzet &amp; Target Harian
+                    </span>
+                    <span className="block text-[11px] text-slate-500">
+                      Hilangkan centang jika laci kasir sudah termasuk transaksi Pupuk/Gas/Ritel yang diinput di tab lain.
+                    </span>
+                  </span>
+                </label>
+
+                <div>
+                  <label
+                    htmlFor="kasir-catatan"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Catatan / Keterangan (Opsional)
+                  </label>
+                  <input
+                    id="kasir-catatan"
+                    type="text"
+                    value={kasirCatatan}
+                    onChange={(e) => setKasirCatatan(e.target.value)}
+                    placeholder="Contoh: Tutup kasir sore, uang pecahan lengkap"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-red-700 focus:outline-none"
+                  />
+                </div>
+
+                {kasirError && (
+                  <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{kasirError}</span>
+                  </div>
+                )}
+                {kasirSuccess && (
+                  <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{kasirSuccess}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className="min-h-[44px] w-full rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-800"
+                >
+                  Simpan Omzet Kasir Harian
+                </button>
+              </form>
+            </section>
+          )}
+
+          <div className={`space-y-6 ${canCreateSale ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
+            {/* Daily & Monthly Summary Cards */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-xs">
+                <div className="text-xs font-medium text-slate-500">
+                  Omzet Kasir Hari Ini ({todayStr})
+                </div>
+                <div className="mt-1.5 font-mono text-xl font-bold text-slate-900 tabular-nums">
+                  {formatRupiah(kasirTodayTotal)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-xs">
+                <div className="text-xs font-medium text-slate-500">
+                  Total Omzet Kasir Bulan Ini
+                </div>
+                <div className="mt-1.5 font-mono text-xl font-bold text-emerald-700 tabular-nums">
+                  {formatRupiah(kasirMonthTotal)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-xs">
+                <div className="text-xs font-medium text-slate-500">
+                  Rata-Rata Omzet / Hari
+                </div>
+                <div className="mt-1.5 font-mono text-xl font-bold text-indigo-700 tabular-nums">
+                  {formatRupiah(kasirDailyAvg)}
+                </div>
+              </div>
+            </div>
+
+            {/* Daily Closing History Table */}
+            <section className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
+              <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Riwayat Omzet Kasir Per Hari
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {filteredCashierClosings.length} catatan setoran kasir harian
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <input
+                    type="date"
+                    aria-label="Filter Tanggal Omzet Kasir"
+                    value={kasirFilterDate}
+                    onChange={(e) => setKasirFilterDate(e.target.value)}
+                    className="h-9 rounded-lg border border-slate-300 px-2.5 text-xs focus:border-red-700 focus:outline-none"
+                  />
+                  {kasirFilterDate && (
+                    <button
+                      type="button"
+                      onClick={() => setKasirFilterDate('')}
+                      className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                    >
+                      Semua
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportToCsv(
+                        `omzet-kasir-harian-${monthPrefix}.csv`,
+                        [
+                          'ID',
+                          'Tanggal',
+                          'Waktu',
+                          'Kasir',
+                          'Real Kas Terakhir',
+                          'Modal Awal',
+                          'Omzet Per Hari',
+                          'Gabung Omzet Utama',
+                          'Catatan',
+                        ],
+                        filteredCashierClosings.map((c) => [
+                          c.id,
+                          c.tanggal,
+                          c.waktu,
+                          c.kasir,
+                          c.kasTerakhirTotal,
+                          c.modalAwal,
+                          c.omzetHarian,
+                          c.masukkanKeOmzet ? 'Ya' : 'Rekonsiliasi Saja',
+                          c.catatan,
+                        ])
+                      )
+                    }
+                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportToJson(`omzet-kasir-harian-${monthPrefix}.json`, filteredCashierClosings)
+                    }
+                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    JSON
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[480px] md:min-w-0 border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+                      <th className="py-2.5 pr-2">Tanggal &amp; Kasir</th>
+                      <th className="py-2.5 px-2 text-right">Real Kas</th>
+                      <th className="py-2.5 px-2 text-right">Modal Awal</th>
+                      <th className="py-2.5 px-2 text-right">Omzet / Hari</th>
+                      <th className="py-2.5 pl-2">Status &amp; Catatan</th>
+                      {canDeleteClosing && <th className="py-2.5 pl-2 text-right">Aksi</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredCashierClosings.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={canDeleteClosing ? 6 : 5}
+                          className="py-10 text-center text-sm text-slate-500"
+                        >
+                          Belum ada inputan omzet kasir harian tercatat.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredCashierClosings.map((c) => (
+                        <tr key={c.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 pr-2">
+                            <div className="font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
+                              {c.tanggal} · {c.waktu}
+                            </div>
+                            <div className="text-xs text-slate-600">{c.kasir}</div>
+                          </td>
+                          <td className="py-3 px-2 text-right font-mono text-xs font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                            {formatRupiah(c.kasTerakhirTotal)}
+                          </td>
+                          <td className="py-3 px-2 text-right font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                            {formatRupiah(c.modalAwal)}
+                          </td>
+                          <td
+                            className={`py-3 px-2 text-right font-mono text-sm font-bold tabular-nums whitespace-nowrap ${
+                              c.omzetHarian > 0
+                                ? 'text-emerald-700'
+                                : c.omzetHarian < 0
+                                ? 'text-red-700'
+                                : 'text-slate-700'
+                            }`}
+                          >
+                            {formatRupiah(c.omzetHarian)}
+                          </td>
+                          <td className="py-3 pl-2 text-xs">
+                            <div
+                              className={`font-semibold ${
+                                c.masukkanKeOmzet ? 'text-indigo-700' : 'text-slate-500'
+                              }`}
+                            >
+                              {c.masukkanKeOmzet ? 'Masuk Omzet Harian' : 'Rekonsiliasi Laci'}
+                            </div>
+                            {c.catatan && (
+                              <div className="text-slate-500 break-words">{c.catatan}</div>
+                            )}
+                          </td>
+                          {canDeleteClosing && (
+                            <td className="py-3 pl-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() => removeCashierClosing(c.id)}
+                                aria-label={`Hapus omzet kasir ${c.tanggal}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
         </div>
       )}
     </div>

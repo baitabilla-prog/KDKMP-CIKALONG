@@ -1,9 +1,31 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, Check, ChevronLeft, ChevronRight, Clock, Download, Info, RefreshCw, X } from 'lucide-react';
+import {
+  Calendar,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Download,
+  Info,
+  RefreshCw,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import { AttendanceStatus, ModuleKey } from '../types/erp';
 import { useErp } from '../context/ErpContext';
 import { exportToCsv, exportToJson, getTodayIso, isStaffDayOff } from '../utils/erpLogic';
 import { canPerform } from '../utils/rbac';
+
+const WEEKDAY_OPTIONS = [
+  { value: 0, label: 'Minggu' },
+  { value: 1, label: 'Senin' },
+  { value: 2, label: 'Selasa' },
+  { value: 3, label: 'Rabu' },
+  { value: 4, label: 'Kamis' },
+  { value: 5, label: 'Jumat' },
+  { value: 6, label: 'Sabtu' },
+];
 
 interface HrModuleProps {
   subModule: 'attendance' | 'calendar' | 'swap';
@@ -27,12 +49,21 @@ const MONTH_NAMES = [
 ];
 
 export const HrModule: React.FC<HrModuleProps> = ({ subModule, onNavigate }) => {
-  const { state, clockInStaff, clockOutStaff, submitDayOffSwap, processDayOffSwap } = useErp();
+  const {
+    state,
+    addStaffMember,
+    removeStaffMember,
+    clockInStaff,
+    clockOutStaff,
+    submitDayOffSwap,
+    processDayOffSwap,
+  } = useErp();
   const role = state.activeRole;
 
   const canSubmitAttendance = canPerform(role, 'submit_attendance');
   const canRequestSwap = canPerform(role, 'request_dayoff_swap');
   const canApproveSwap = canPerform(role, 'approve_dayoff_swap');
+  const canManageStaff = canPerform(role, 'manage_staff');
 
   const todayStr = getTodayIso();
   const now = new Date();
@@ -41,22 +72,38 @@ export const HrModule: React.FC<HrModuleProps> = ({ subModule, onNavigate }) => 
   const [calStaffFilter, setCalStaffFilter] = useState<string>('semua');
   const [selectedCalDate, setSelectedCalDate] = useState<string>(todayStr);
 
-  const [selectedStaffId, setSelectedStaffId] = useState(
-    role === 'manajer'
-      ? state.staffList.find((s) => s.roleType === 'manajer')?.id ?? state.staffList[0]?.id ?? ''
-      : state.staffList.find((s) => s.roleType === 'karyawan')?.id ?? state.staffList[0]?.id ?? ''
-  );
+  const [selectedStaffId, setSelectedStaffId] = useState('');
   const [attStatus, setAttStatus] = useState<AttendanceStatus>('Hadir');
   const [attNote, setAttNote] = useState('');
 
-  const [swapStaffId, setSwapStaffId] = useState(
-    state.staffList.find((s) => s.roleType === 'karyawan')?.id ?? state.staffList[0]?.id ?? ''
-  );
+  // Staff management form (Manajer)
+  const [staffNama, setStaffNama] = useState('');
+  const [staffJabatan, setStaffJabatan] = useState('');
+  const [staffRoleType, setStaffRoleType] = useState<'karyawan' | 'manajer'>('karyawan');
+  const [staffLiburDefault, setStaffLiburDefault] = useState<number>(0);
+  const [staffFormErr, setStaffFormErr] = useState('');
+  const [staffFormOk, setStaffFormOk] = useState('');
+
+  const [swapStaffId, setSwapStaffId] = useState('');
   const [swapOrigDate, setSwapOrigDate] = useState(todayStr);
   const [swapNewDate, setSwapNewDate] = useState(todayStr);
   const [swapReason, setSwapReason] = useState('');
   const [swapErr, setSwapErr] = useState('');
   const [swapSuccess, setSwapSuccess] = useState('');
+
+  const effectiveStaffId = state.staffList.some((s) => s.id === selectedStaffId)
+    ? selectedStaffId
+    : (role === 'manajer'
+        ? state.staffList.find((s) => s.roleType === 'manajer')?.id
+        : state.staffList.find((s) => s.roleType === 'karyawan')?.id) ??
+      state.staffList[0]?.id ??
+      '';
+
+  const effectiveSwapStaffId = state.staffList.some((s) => s.id === swapStaffId)
+    ? swapStaffId
+    : state.staffList.find((s) => s.roleType === 'karyawan')?.id ??
+      state.staffList[0]?.id ??
+      '';
 
   const calendarCells = useMemo(() => {
     const totalDays = new Date(calYear, calMonth, 0).getDate();
@@ -139,14 +186,33 @@ export const HrModule: React.FC<HrModuleProps> = ({ subModule, onNavigate }) => 
   }, [state.staffList, calStaffFilter]);
 
   const todayOpenAttendance = state.attendanceRecords.find(
-    (a) => a.staffId === selectedStaffId && a.tanggal === todayStr
+    (a) => a.staffId === effectiveStaffId && a.tanggal === todayStr
   );
 
   const handleClockIn = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedStaffId) return;
-    clockInStaff(selectedStaffId, attStatus, attNote.trim());
+    if (!effectiveStaffId) return;
+    clockInStaff(effectiveStaffId, attStatus, attNote.trim());
     setAttNote('');
+  };
+
+  const handleAddStaff = (e: React.FormEvent) => {
+    e.preventDefault();
+    setStaffFormErr('');
+    setStaffFormOk('');
+    if (!staffNama.trim() || !staffJabatan.trim()) {
+      setStaffFormErr('Nama lengkap dan jabatan personel wajib diisi.');
+      return;
+    }
+    addStaffMember({
+      nama: staffNama.trim(),
+      jabatan: staffJabatan.trim(),
+      roleType: staffRoleType,
+      jadwalLiburDefault: staffLiburDefault,
+    });
+    setStaffFormOk(`Personel "${staffNama.trim()}" berhasil ditambahkan ke daftar SDM.`);
+    setStaffNama('');
+    setStaffJabatan('');
   };
 
   const handleSubmitSwap = (e: React.FormEvent) => {
@@ -154,7 +220,7 @@ export const HrModule: React.FC<HrModuleProps> = ({ subModule, onNavigate }) => 
     setSwapErr('');
     setSwapSuccess('');
 
-    const staff = state.staffList.find((s) => s.id === swapStaffId);
+    const staff = state.staffList.find((s) => s.id === effectiveSwapStaffId);
     if (!staff) {
       setSwapErr('Pilih personel terlebih dahulu.');
       return;
@@ -248,190 +314,336 @@ export const HrModule: React.FC<HrModuleProps> = ({ subModule, onNavigate }) => 
       {/* SUB-MODUL 1: ABSENSI HARIAN                       */}
       {/* ================================================= */}
       {subModule === 'attendance' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {canSubmitAttendance && (
-            <section className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs lg:col-span-5">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="space-y-6">
+          {canManageStaff && (
+            <section className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs">
+              <div className="flex flex-col gap-2 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-red-700" />
-                  <h2 className="text-base font-bold text-slate-900">
-                    Absen Masuk / Pulang ({todayStr})
-                  </h2>
+                  <UserPlus className="h-4 w-4 text-red-700" />
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      Kelola Data Personel KDKMP ({state.staffList.length})
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Daftarkan karyawan dan manajer unit beserta hari libur rutinnya untuk absensi dan kalender kerja.
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              <form onSubmit={handleClockIn} className="mt-4 space-y-3.5">
-                <div>
-                  <label htmlFor="att-staff" className="block text-xs font-semibold text-slate-700">
-                    Nama Personel
+              <form onSubmit={handleAddStaff} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+                <div className="sm:col-span-3">
+                  <label htmlFor="stf-nama" className="block text-xs font-semibold text-slate-700">
+                    Nama Lengkap
+                  </label>
+                  <input
+                    id="stf-nama"
+                    type="text"
+                    value={staffNama}
+                    onChange={(e) => setStaffNama(e.target.value)}
+                    placeholder="Nama personel"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label htmlFor="stf-jabatan" className="block text-xs font-semibold text-slate-700">
+                    Jabatan
+                  </label>
+                  <input
+                    id="stf-jabatan"
+                    type="text"
+                    value={staffJabatan}
+                    onChange={(e) => setStaffJabatan(e.target.value)}
+                    placeholder="Contoh: Kasir & Staf Gudang"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="stf-role" className="block text-xs font-semibold text-slate-700">
+                    Peran
                   </label>
                   <select
-                    id="att-staff"
-                    value={selectedStaffId}
-                    onChange={(e) => setSelectedStaffId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    id="stf-role"
+                    value={staffRoleType}
+                    onChange={(e) => setStaffRoleType(e.target.value as 'karyawan' | 'manajer')}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm"
                   >
-                    {state.staffList.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.nama} ({s.jabatan})
+                    <option value="karyawan">Karyawan</option>
+                    <option value="manajer">Manajer</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="stf-libur" className="block text-xs font-semibold text-slate-700">
+                    Libur Rutin
+                  </label>
+                  <select
+                    id="stf-libur"
+                    value={staffLiburDefault}
+                    onChange={(e) => setStaffLiburDefault(Number(e.target.value))}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm"
+                  >
+                    {WEEKDAY_OPTIONS.map((w) => (
+                      <option key={w.value} value={w.value}>
+                        {w.label}
                       </option>
                     ))}
                   </select>
                 </div>
-
-                <div>
-                  <label htmlFor="att-status" className="block text-xs font-semibold text-slate-700">
-                    Status Kehadiran
-                  </label>
-                  <select
-                    id="att-status"
-                    value={attStatus}
-                    onChange={(e) => setAttStatus(e.target.value as AttendanceStatus)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  >
-                    <option value="Hadir">Hadir</option>
-                    <option value="Terlambat">Terlambat</option>
-                    <option value="Izin">Izin</option>
-                    <option value="Sakit">Sakit</option>
-                    <option value="Libur">Libur</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="att-note" className="block text-xs font-semibold text-slate-700">
-                    Catatan Kehadiran (Opsional)
-                  </label>
-                  <input
-                    id="att-note"
-                    type="text"
-                    value={attNote}
-                    onChange={(e) => setAttNote(e.target.value)}
-                    placeholder="Contoh: Piket buka toko pagi / keterangan izin"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </div>
-
-                <div className="flex flex-wrap gap-3 pt-1">
+                <div className="sm:col-span-2">
                   <button
                     type="submit"
-                    disabled={Boolean(todayOpenAttendance)}
-                    className="min-h-[44px] flex-1 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+                    className="min-h-[38px] w-full rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap"
                   >
-                    {todayOpenAttendance
-                      ? `Sudah Absen Masuk (${todayOpenAttendance.jamMasuk})`
-                      : 'Absen Masuk Sekarang'}
+                    Tambah Personel
                   </button>
-
-                  {todayOpenAttendance && !todayOpenAttendance.jamPulang && (
-                    <button
-                      type="button"
-                      onClick={() => clockOutStaff(todayOpenAttendance.id)}
-                      className="min-h-[44px] flex-1 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-800"
-                    >
-                      Absen Pulang Sekarang
-                    </button>
-                  )}
                 </div>
               </form>
+
+              {staffFormErr && (
+                <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
+                  {staffFormErr}
+                </div>
+              )}
+              {staffFormOk && (
+                <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                  {staffFormOk}
+                </div>
+              )}
+
+              {state.staffList.length > 0 && (
+                <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {state.staffList.map((st) => {
+                    const dayLabel =
+                      WEEKDAY_OPTIONS.find((w) => w.value === st.jadwalLiburDefault)?.label ?? '-';
+                    return (
+                      <div
+                        key={st.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-bold text-slate-900">{st.nama}</div>
+                          <div className="truncate text-[11px] text-slate-500">
+                            {st.jabatan} · Libur {dayLabel}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeStaffMember(st.id)}
+                          aria-label={`Hapus personel ${st.nama}`}
+                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-red-100 hover:text-red-700"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           )}
 
-          <section
-            className={`rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs ${
-              canSubmitAttendance ? 'lg:col-span-7' : 'lg:col-span-12'
-            }`}
-          >
-            <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Riwayat Absensi Seluruh Tim
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Mencakup kehadiran Karyawan maupun Manajer Unit.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() =>
-                    exportToCsv(
-                      `absensi-kdkmp-${todayStr}.csv`,
-                      ['Tanggal', 'Nama', 'Jabatan', 'Jam Masuk', 'Jam Pulang', 'Status', 'Catatan'],
-                      state.attendanceRecords.map((a) => [
-                        a.tanggal,
-                        a.staffNama,
-                        a.jabatan,
-                        a.jamMasuk,
-                        a.jamPulang || '-',
-                        a.status,
-                        a.catatan,
-                      ])
-                    )
-                  }
-                  className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  CSV
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    exportToJson(`absensi-kdkmp-${todayStr}.json`, state.attendanceRecords)
-                  }
-                  className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  JSON
-                </button>
-              </div>
-            </div>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {canSubmitAttendance && (
+              <section className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs lg:col-span-5">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <div className="flex items-center gap-2">
+                    <Clock className="h-4 w-4 text-red-700" />
+                    <h2 className="text-base font-bold text-slate-900">
+                      Absen Masuk / Pulang ({todayStr})
+                    </h2>
+                  </div>
+                </div>
 
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[600px] border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
-                    <th className="py-2.5 pr-3">Tanggal</th>
-                    <th className="py-2.5 px-3">Personel</th>
-                    <th className="py-2.5 px-3">Masuk</th>
-                    <th className="py-2.5 px-3">Pulang</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 pl-3">Catatan</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {state.attendanceRecords.map((rec) => (
-                    <tr key={rec.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 pr-3 font-mono text-xs text-slate-600 whitespace-nowrap">
-                        {rec.tanggal}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="font-semibold text-slate-900">{rec.staffNama}</div>
-                        <div className="text-xs text-slate-500">{rec.jabatan}</div>
-                      </td>
-                      <td className="py-3 px-3 font-mono text-xs text-slate-800">{rec.jamMasuk}</td>
-                      <td className="py-3 px-3 font-mono text-xs text-slate-800">
-                        {rec.jamPulang || 'Belum Pulang'}
-                      </td>
-                      <td className="py-3 px-3 text-xs font-semibold">
-                        <span
-                          className={
-                            rec.status === 'Hadir'
-                              ? 'text-emerald-700'
-                              : rec.status === 'Terlambat'
-                              ? 'text-amber-700'
-                              : 'text-slate-700'
-                          }
+                {state.staffList.length === 0 ? (
+                  <div className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-600">
+                    Belum ada data personel terdaftar.{' '}
+                    {canManageStaff
+                      ? 'Gunakan panel "Kelola Data Personel" di atas untuk mendaftarkan tim terlebih dahulu.'
+                      : 'Minta Manajer Unit menambahkan daftar personel terlebih dahulu.'}
+                  </div>
+                ) : (
+                  <form onSubmit={handleClockIn} className="mt-4 space-y-3.5">
+                    <div>
+                      <label htmlFor="att-staff" className="block text-xs font-semibold text-slate-700">
+                        Nama Personel
+                      </label>
+                      <select
+                        id="att-staff"
+                        value={effectiveStaffId}
+                        onChange={(e) => setSelectedStaffId(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                      >
+                        {state.staffList.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.nama} ({s.jabatan})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="att-status" className="block text-xs font-semibold text-slate-700">
+                        Status Kehadiran
+                      </label>
+                      <select
+                        id="att-status"
+                        value={attStatus}
+                        onChange={(e) => setAttStatus(e.target.value as AttendanceStatus)}
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                      >
+                        <option value="Hadir">Hadir</option>
+                        <option value="Terlambat">Terlambat</option>
+                        <option value="Izin">Izin</option>
+                        <option value="Sakit">Sakit</option>
+                        <option value="Libur">Libur</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="att-note" className="block text-xs font-semibold text-slate-700">
+                        Catatan Kehadiran (Opsional)
+                      </label>
+                      <input
+                        id="att-note"
+                        type="text"
+                        value={attNote}
+                        onChange={(e) => setAttNote(e.target.value)}
+                        placeholder="Contoh: Piket buka toko pagi / keterangan izin"
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap gap-3 pt-1">
+                      <button
+                        type="submit"
+                        disabled={Boolean(todayOpenAttendance)}
+                        className="min-h-[44px] flex-1 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+                      >
+                        {todayOpenAttendance
+                          ? `Sudah Absen Masuk (${todayOpenAttendance.jamMasuk})`
+                          : 'Absen Masuk Sekarang'}
+                      </button>
+
+                      {todayOpenAttendance && !todayOpenAttendance.jamPulang && (
+                        <button
+                          type="button"
+                          onClick={() => clockOutStaff(todayOpenAttendance.id)}
+                          className="min-h-[44px] flex-1 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-800"
                         >
-                          {rec.status}
-                        </span>
-                      </td>
-                      <td className="py-3 pl-3 text-xs text-slate-600">{rec.catatan || '-'}</td>
+                          Absen Pulang Sekarang
+                        </button>
+                      )}
+                    </div>
+                  </form>
+                )}
+              </section>
+            )}
+
+            <section
+              className={`rounded-xl border border-slate-200/90 bg-white p-6 shadow-xs ${
+                canSubmitAttendance ? 'lg:col-span-7' : 'lg:col-span-12'
+              }`}
+            >
+              <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Riwayat Absensi Seluruh Tim
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Mencakup kehadiran Karyawan maupun Manajer Unit.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportToCsv(
+                        `absensi-kdkmp-${todayStr}.csv`,
+                        ['Tanggal', 'Nama', 'Jabatan', 'Jam Masuk', 'Jam Pulang', 'Status', 'Catatan'],
+                        state.attendanceRecords.map((a) => [
+                          a.tanggal,
+                          a.staffNama,
+                          a.jabatan,
+                          a.jamMasuk,
+                          a.jamPulang || '-',
+                          a.status,
+                          a.catatan,
+                        ])
+                      )
+                    }
+                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportToJson(`absensi-kdkmp-${todayStr}.json`, state.attendanceRecords)
+                    }
+                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    JSON
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[600px] border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+                      <th className="py-2.5 pr-3">Tanggal</th>
+                      <th className="py-2.5 px-3">Personel</th>
+                      <th className="py-2.5 px-3">Masuk</th>
+                      <th className="py-2.5 px-3">Pulang</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 pl-3">Catatan</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {state.attendanceRecords.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-sm text-slate-500">
+                          Belum ada riwayat absensi tercatat.
+                        </td>
+                      </tr>
+                    ) : (
+                      state.attendanceRecords.map((rec) => (
+                        <tr key={rec.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 pr-3 font-mono text-xs text-slate-600 whitespace-nowrap">
+                            {rec.tanggal}
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="font-semibold text-slate-900">{rec.staffNama}</div>
+                            <div className="text-xs text-slate-500">{rec.jabatan}</div>
+                          </td>
+                          <td className="py-3 px-3 font-mono text-xs text-slate-800">{rec.jamMasuk}</td>
+                          <td className="py-3 px-3 font-mono text-xs text-slate-800">
+                            {rec.jamPulang || 'Belum Pulang'}
+                          </td>
+                          <td className="py-3 px-3 text-xs font-semibold">
+                            <span
+                              className={
+                                rec.status === 'Hadir'
+                                  ? 'text-emerald-700'
+                                  : rec.status === 'Terlambat'
+                                  ? 'text-amber-700'
+                                  : 'text-slate-700'
+                              }
+                            >
+                              {rec.status}
+                            </span>
+                          </td>
+                          <td className="py-3 pl-3 text-xs text-slate-600">{rec.catatan || '-'}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
         </div>
       )}
 
@@ -732,30 +944,36 @@ export const HrModule: React.FC<HrModuleProps> = ({ subModule, onNavigate }) => 
               </div>
 
               <div className="space-y-2.5">
-                {state.staffList.map((staff) => {
-                  const info = getScheduleCodeForStaff(staff, selectedCalDate);
-                  return (
-                    <div
-                      key={staff.id}
-                      className={`flex items-center justify-between gap-3 rounded-lg border p-3 ${info.cellClass}`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-slate-900 truncate">
-                          {staff.nama}
-                        </div>
-                        <div className="text-xs text-slate-500 truncate">{staff.jabatan}</div>
-                        <div className="mt-1 text-[11px] font-medium text-slate-700">
-                          {info.label}
-                        </div>
-                      </div>
-                      <span
-                        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md font-mono text-xs font-bold ${info.badgeClass}`}
+                {state.staffList.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-slate-200 p-5 text-center text-xs text-slate-500">
+                    Belum ada personel terdaftar. Daftarkan personel melalui sub-modul Absensi Harian untuk melihat jadwal kerja.
+                  </div>
+                ) : (
+                  state.staffList.map((staff) => {
+                    const info = getScheduleCodeForStaff(staff, selectedCalDate);
+                    return (
+                      <div
+                        key={staff.id}
+                        className={`flex items-center justify-between gap-3 rounded-lg border p-3 ${info.cellClass}`}
                       >
-                        {info.code}
-                      </span>
-                    </div>
-                  );
-                })}
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-slate-900 truncate">
+                            {staff.nama}
+                          </div>
+                          <div className="text-xs text-slate-500 truncate">{staff.jabatan}</div>
+                          <div className="mt-1 text-[11px] font-medium text-slate-700">
+                            {info.label}
+                          </div>
+                        </div>
+                        <span
+                          className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md font-mono text-xs font-bold ${info.badgeClass}`}
+                        >
+                          {info.code}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
               </div>
 
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 leading-relaxed">
@@ -780,87 +998,93 @@ export const HrModule: React.FC<HrModuleProps> = ({ subModule, onNavigate }) => 
                 </h2>
               </div>
 
-              <form onSubmit={handleSubmitSwap} className="mt-4 space-y-3.5">
-                <div>
-                  <label htmlFor="swp-staff" className="block text-xs font-semibold text-slate-700">
-                    Nama Karyawan
-                  </label>
-                  <select
-                    id="swp-staff"
-                    value={swapStaffId}
-                    onChange={(e) => setSwapStaffId(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  >
-                    {state.staffList.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.nama} ({s.jabatan})
-                      </option>
-                    ))}
-                  </select>
+              {state.staffList.length === 0 ? (
+                <div className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-600">
+                  Belum ada data personel terdaftar. Tambahkan personel di sub-modul Absensi Harian terlebih dahulu.
                 </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              ) : (
+                <form onSubmit={handleSubmitSwap} className="mt-4 space-y-3.5">
                   <div>
-                    <label
-                      htmlFor="swp-orig"
-                      className="block text-xs font-semibold text-slate-700"
+                    <label htmlFor="swp-staff" className="block text-xs font-semibold text-slate-700">
+                      Nama Karyawan
+                    </label>
+                    <select
+                      id="swp-staff"
+                      value={effectiveSwapStaffId}
+                      onChange={(e) => setSwapStaffId(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                     >
-                      Tanggal Libur Awal
-                    </label>
-                    <input
-                      id="swp-orig"
-                      type="date"
-                      value={swapOrigDate}
-                      onChange={(e) => setSwapOrigDate(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                    />
+                      {state.staffList.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.nama} ({s.jabatan})
+                        </option>
+                      ))}
+                    </select>
                   </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="swp-orig"
+                        className="block text-xs font-semibold text-slate-700"
+                      >
+                        Tanggal Libur Awal
+                      </label>
+                      <input
+                        id="swp-orig"
+                        type="date"
+                        value={swapOrigDate}
+                        onChange={(e) => setSwapOrigDate(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="swp-new" className="block text-xs font-semibold text-slate-700">
+                        Tanggal Pengganti Libur
+                      </label>
+                      <input
+                        id="swp-new"
+                        type="date"
+                        value={swapNewDate}
+                        onChange={(e) => setSwapNewDate(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                      />
+                    </div>
+                  </div>
+
                   <div>
-                    <label htmlFor="swp-new" className="block text-xs font-semibold text-slate-700">
-                      Tanggal Pengganti Libur
+                    <label htmlFor="swp-alasan" className="block text-xs font-semibold text-slate-700">
+                      Alasan Pengajuan
                     </label>
-                    <input
-                      id="swp-new"
-                      type="date"
-                      value={swapNewDate}
-                      onChange={(e) => setSwapNewDate(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    <textarea
+                      id="swp-alasan"
+                      rows={3}
+                      value={swapReason}
+                      onChange={(e) => setSwapReason(e.target.value)}
+                      placeholder="Jelaskan keperluan tukar hari libur..."
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>
-                </div>
 
-                <div>
-                  <label htmlFor="swp-alasan" className="block text-xs font-semibold text-slate-700">
-                    Alasan Pengajuan
-                  </label>
-                  <textarea
-                    id="swp-alasan"
-                    rows={3}
-                    value={swapReason}
-                    onChange={(e) => setSwapReason(e.target.value)}
-                    placeholder="Jelaskan keperluan tukar hari libur..."
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </div>
+                  {swapErr && (
+                    <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
+                      {swapErr}
+                    </div>
+                  )}
+                  {swapSuccess && (
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                      {swapSuccess}
+                    </div>
+                  )}
 
-                {swapErr && (
-                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
-                    {swapErr}
-                  </div>
-                )}
-                {swapSuccess && (
-                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
-                    {swapSuccess}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  className="min-h-[44px] w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
-                >
-                  Ajukan Ganti Hari Libur
-                </button>
-              </form>
+                  <button
+                    type="submit"
+                    className="min-h-[44px] w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+                  >
+                    Ajukan Ganti Hari Libur
+                  </button>
+                </form>
+              )}
             </section>
           )}
 
@@ -888,53 +1112,59 @@ export const HrModule: React.FC<HrModuleProps> = ({ subModule, onNavigate }) => 
             </div>
 
             <div className="mt-4 space-y-3">
-              {state.dayOffSwaps.map((sw) => (
-                <div
-                  key={sw.id}
-                  className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div>
-                    <div className="text-sm font-bold text-slate-900">{sw.staffNama}</div>
-                    <div className="mt-0.5 font-mono text-xs text-slate-600">
-                      Libur Awal: {sw.tanggalLiburAwal} → Pengganti: {sw.tanggalPengganti}
-                    </div>
-                    <div className="mt-1 text-xs text-slate-600">Alasan: {sw.alasan}</div>
-                    <div
-                      className={`mt-1.5 text-xs font-semibold ${
-                        sw.status === 'Disetujui'
-                          ? 'text-emerald-700'
-                          : sw.status === 'Ditolak'
-                          ? 'text-red-700'
-                          : 'text-amber-700'
-                      }`}
-                    >
-                      Status: {sw.status}
-                      {sw.diprosesOleh ? ` (${sw.diprosesOleh})` : ''}
-                    </div>
-                  </div>
-
-                  {canApproveSwap && sw.status === 'Menunggu Persetujuan' && (
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => processDayOffSwap(sw.id, true)}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        Setujui
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => processDayOffSwap(sw.id, false)}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-red-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        Tolak
-                      </button>
-                    </div>
-                  )}
+              {state.dayOffSwaps.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-200 py-10 text-center text-sm text-slate-500">
+                  Belum ada pengajuan tukar hari libur.
                 </div>
-              ))}
+              ) : (
+                state.dayOffSwaps.map((sw) => (
+                  <div
+                    key={sw.id}
+                    className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">{sw.staffNama}</div>
+                      <div className="mt-0.5 font-mono text-xs text-slate-600">
+                        Libur Awal: {sw.tanggalLiburAwal} → Pengganti: {sw.tanggalPengganti}
+                      </div>
+                      <div className="mt-1 text-xs text-slate-600">Alasan: {sw.alasan}</div>
+                      <div
+                        className={`mt-1.5 text-xs font-semibold ${
+                          sw.status === 'Disetujui'
+                            ? 'text-emerald-700'
+                            : sw.status === 'Ditolak'
+                            ? 'text-red-700'
+                            : 'text-amber-700'
+                        }`}
+                      >
+                        Status: {sw.status}
+                        {sw.diprosesOleh ? ` (${sw.diprosesOleh})` : ''}
+                      </div>
+                    </div>
+
+                    {canApproveSwap && sw.status === 'Menunggu Persetujuan' && (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => processDayOffSwap(sw.id, true)}
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          Setujui
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => processDayOffSwap(sw.id, false)}
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-red-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          Tolak
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
             </div>
           </section>
         </div>

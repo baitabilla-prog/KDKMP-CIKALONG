@@ -183,11 +183,20 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
       const r = state.retailSales
         .filter((s) => s.tanggal === iso)
         .reduce((a, b) => a + b.total, 0);
+      const k = (state.cashierClosings ?? [])
+        .filter((c) => c.tanggal === iso && c.masukkanKeOmzet)
+        .reduce((a, b) => a + b.omzetHarian, 0);
       const target = getDailyTargetForDate(state.targetConfig, iso);
-      days.push({ date: iso, label, total: p + g + r, target });
+      days.push({ date: iso, label, total: p + g + r + k, target });
     }
     return days;
-  }, [state.fertilizerSales, state.lpgSales, state.retailSales, state.targetConfig]);
+  }, [
+    state.fertilizerSales,
+    state.lpgSales,
+    state.retailSales,
+    state.cashierClosings,
+    state.targetConfig,
+  ]);
 
   const maxChartVal = Math.max(
     summary.targetHarian,
@@ -196,10 +205,23 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
   );
 
   // Category shares for visual segmented bar
-  const totalToday = Math.max(summary.todayTotalOmzet, 1);
-  const pctPupuk = Math.round((summary.todayOmzetPupuk / totalToday) * 100);
-  const pctGas = Math.round((summary.todayOmzetGas / totalToday) * 100);
-  const pctRitel = Math.max(0, 100 - pctPupuk - pctGas);
+  const hasTodayOmzet = summary.todayTotalOmzet > 0;
+  const pctPupuk = hasTodayOmzet
+    ? Math.round((summary.todayOmzetPupuk / summary.todayTotalOmzet) * 100)
+    : 0;
+  const pctGas = hasTodayOmzet
+    ? Math.round((summary.todayOmzetGas / summary.todayTotalOmzet) * 100)
+    : 0;
+  const hasTodayKasir = summary.todayOmzetKasir > 0;
+  const pctRitel = hasTodayOmzet
+    ? hasTodayKasir
+      ? Math.round((summary.todayOmzetRitel / summary.todayTotalOmzet) * 100)
+      : Math.max(0, 100 - pctPupuk - pctGas)
+    : 0;
+  const pctKasir =
+    hasTodayOmzet && hasTodayKasir
+      ? Math.max(0, 100 - pctPupuk - pctGas - pctRitel)
+      : 0;
 
   return (
     <div className="space-y-6">
@@ -273,9 +295,16 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
                   Pengaturan Target Omzet:
                 </span>
                 <span className="font-mono text-slate-700">
-                  Hari Ini {formatRupiah(summary.targetHarian)} · Standar{' '}
-                  {formatRupiah(state.targetConfig.targetHarian)} · Bulanan{' '}
-                  {formatRupiah(state.targetConfig.targetBulanan)}
+                  Hari Ini{' '}
+                  {summary.targetHarian > 0 ? formatRupiah(summary.targetHarian) : 'Belum Diatur'} ·
+                  Standar{' '}
+                  {state.targetConfig.targetHarian > 0
+                    ? formatRupiah(state.targetConfig.targetHarian)
+                    : 'Rp 0'}{' '}
+                  · Bulanan{' '}
+                  {state.targetConfig.targetBulanan > 0
+                    ? formatRupiah(state.targetConfig.targetBulanan)
+                    : 'Rp 0'}
                 </span>
               </div>
               <button
@@ -504,27 +533,36 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
             <div className="rounded-xl border border-slate-200/90 bg-white p-5 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-500">
-                  Target Hari Ini ({formatRupiah(summary.targetHarian)})
+                  Target Hari Ini (
+                  {summary.targetHarian > 0 ? formatRupiah(summary.targetHarian) : 'Belum Diatur'})
                 </span>
                 <span className="font-mono text-xs font-bold text-slate-700">
-                  {summary.targetProgressPct}%
+                  {summary.targetHarian > 0 ? `${summary.targetProgressPct}%` : '-'}
                 </span>
               </div>
               <div className="mt-3 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                {summary.targetDiff >= 0
+                {summary.targetHarian <= 0
+                  ? 'Belum Diatur'
+                  : summary.targetDiff >= 0
                   ? `+${formatRupiah(summary.targetDiff)}`
                   : `-${formatRupiah(Math.abs(summary.targetDiff))}`}
               </div>
               <div className="mt-3 h-2 w-full overflow-hidden rounded-sm bg-slate-100">
                 <div
                   className={`h-full transition-all ${
-                    summary.targetDiff >= 0 ? 'bg-emerald-600' : 'bg-red-700'
+                    summary.targetHarian > 0 && summary.targetDiff >= 0
+                      ? 'bg-emerald-600'
+                      : 'bg-red-700'
                   }`}
                   style={{ width: `${summary.targetProgressPct}%` }}
                 />
               </div>
               <div className="mt-1.5 text-xs text-slate-500">
-                {summary.targetDiff >= 0 ? 'Target harian terlampaui' : 'Menuju target harian'}
+                {summary.targetHarian <= 0
+                  ? 'Manajer belum menetapkan target omzet'
+                  : summary.targetDiff >= 0
+                  ? 'Target harian terlampaui'
+                  : 'Menuju target harian'}
               </div>
             </div>
 
@@ -596,10 +634,15 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
                   style={{ width: `${pctRitel}%` }}
                   title={`Ritel Manual: ${pctRitel}%`}
                 />
+                <div
+                  className="bg-indigo-600"
+                  style={{ width: `${pctKasir}%` }}
+                  title={`Omzet Kasir Harian: ${pctKasir}%`}
+                />
               </div>
 
               <dl className="mt-5 divide-y divide-slate-100 text-sm">
-                <div className="flex items-center justify-between py-3">
+                <div className="flex items-center justify-between py-2.5">
                   <dt className="flex items-center gap-2 text-slate-700">
                     <span className="h-2.5 w-2.5 rounded-xs bg-emerald-600" />
                     <span>Pupuk Subsidi (iPubers)</span>
@@ -609,7 +652,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
                     <span className="text-xs font-normal text-slate-400">({pctPupuk}%)</span>
                   </dd>
                 </div>
-                <div className="flex items-center justify-between py-3">
+                <div className="flex items-center justify-between py-2.5">
                   <dt className="flex items-center gap-2 text-slate-700">
                     <span className="h-2.5 w-2.5 rounded-xs bg-amber-500" />
                     <span>Gas LPG 3kg (MAP)</span>
@@ -619,7 +662,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
                     <span className="text-xs font-normal text-slate-400">({pctGas}%)</span>
                   </dd>
                 </div>
-                <div className="flex items-center justify-between py-3">
+                <div className="flex items-center justify-between py-2.5">
                   <dt className="flex items-center gap-2 text-slate-700">
                     <span className="h-2.5 w-2.5 rounded-xs bg-red-700" />
                     <span>Ritel Manual (Non-POS)</span>
@@ -627,6 +670,16 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
                   <dd className="font-mono font-semibold text-slate-900 tabular-nums">
                     {formatRupiah(summary.todayOmzetRitel)}{' '}
                     <span className="text-xs font-normal text-slate-400">({pctRitel}%)</span>
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="flex items-center gap-2 text-slate-700">
+                    <span className="h-2.5 w-2.5 rounded-xs bg-indigo-600" />
+                    <span>Omzet Kasir Harian</span>
+                  </dt>
+                  <dd className="font-mono font-semibold text-slate-900 tabular-nums">
+                    {formatRupiah(summary.todayOmzetKasir)}{' '}
+                    <span className="text-xs font-normal text-slate-400">({pctKasir}%)</span>
                   </dd>
                 </div>
               </dl>
@@ -657,7 +710,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
                   </h2>
                   <p className="mt-0.5 text-xs text-slate-500">
                     Perbandingan omzet tiap hari terhadap target hariannya (Hari ini:{' '}
-                    {formatRupiah(summary.targetHarian)})
+                    {summary.targetHarian > 0 ? formatRupiah(summary.targetHarian) : 'Belum diatur'})
                   </p>
                 </div>
                 <div className="flex items-center gap-4 text-xs text-slate-600">
@@ -703,11 +756,12 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
                     const barHeight = Math.max(4, (d.total / maxChartVal) * 150);
                     const y = 180 - barHeight;
                     const dayTargetY = 180 - Math.min(1, d.target / maxChartVal) * 150;
-                    const hitTarget = d.total >= d.target;
+                    const hitTarget = d.target > 0 && d.total >= d.target;
                     return (
                       <g key={d.date}>
                         <title>
-                          {d.date}: Omzet {formatRupiah(d.total)} / Target {formatRupiah(d.target)}
+                          {d.date}: Omzet {formatRupiah(d.total)} / Target{' '}
+                          {d.target > 0 ? formatRupiah(d.target) : 'Belum diatur'}
                         </title>
                         <rect
                           x={x}
@@ -717,15 +771,17 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
                           rx="6"
                           fill={hitTarget ? '#059669' : '#1E293B'}
                         />
-                        <line
-                          x1={x - 5}
-                          y1={dayTargetY}
-                          x2={x + barWidth + 5}
-                          y2={dayTargetY}
-                          stroke="#B91C1C"
-                          strokeWidth="2"
-                          strokeDasharray="4 3"
-                        />
+                        {d.target > 0 && (
+                          <line
+                            x1={x - 5}
+                            y1={dayTargetY}
+                            x2={x + barWidth + 5}
+                            y2={dayTargetY}
+                            stroke="#B91C1C"
+                            strokeWidth="2"
+                            strokeDasharray="4 3"
+                          />
+                        )}
                         <text
                           x={x + barWidth / 2}
                           y={y - 7}
@@ -770,7 +826,7 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
             >
               <div>
                 <div className="text-xs font-semibold text-slate-900">Gas LPG 3kg (MAP)</div>
-                <div className="mt-0.5 text-xs text-slate-500">Validasi NIK &amp; Kuota</div>
+                <div className="mt-0.5 text-xs text-slate-500">Portal Web MAP &amp; Rekap</div>
               </div>
               <ArrowRight className="h-4 w-4 text-slate-400" />
             </button>
@@ -1010,34 +1066,42 @@ export const DashboardModule: React.FC<DashboardModuleProps> = ({ subModule, onN
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredExpenses.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 pr-3 font-mono text-xs text-slate-600 whitespace-nowrap">
-                        {item.tanggal}
-                      </td>
-                      <td className="py-3 px-3 text-xs font-semibold text-slate-800">
-                        {item.kategori}
-                      </td>
-                      <td className="py-3 px-3 text-sm text-slate-700">{item.deskripsi}</td>
-                      <td className="py-3 px-3 text-xs text-slate-600">{item.penanggungJawab}</td>
-                      <td className="py-3 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                        {formatRupiah(item.nominal)}
-                      </td>
-                      <td className="py-3 pl-3 text-right">
-                        {item.buktiFoto ? (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewPhoto(item.buktiFoto)}
-                            className="text-xs font-semibold text-red-700 hover:underline"
-                          >
-                            Lihat Nota
-                          </button>
-                        ) : (
-                          <span className="text-xs text-slate-400">-</span>
-                        )}
+                  {filteredExpenses.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-sm text-slate-500">
+                        Belum ada biaya operasional tercatat.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    filteredExpenses.map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 pr-3 font-mono text-xs text-slate-600 whitespace-nowrap">
+                          {item.tanggal}
+                        </td>
+                        <td className="py-3 px-3 text-xs font-semibold text-slate-800">
+                          {item.kategori}
+                        </td>
+                        <td className="py-3 px-3 text-sm text-slate-700">{item.deskripsi}</td>
+                        <td className="py-3 px-3 text-xs text-slate-600">{item.penanggungJawab}</td>
+                        <td className="py-3 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                          {formatRupiah(item.nominal)}
+                        </td>
+                        <td className="py-3 pl-3 text-right">
+                          {item.buktiFoto ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPhoto(item.buktiFoto)}
+                              className="text-xs font-semibold text-red-700 hover:underline"
+                            >
+                              Lihat Nota
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400">-</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
